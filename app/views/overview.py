@@ -1,12 +1,14 @@
+import datetime as dt
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import plotly.graph_objects as go  # noqa: E402
+import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from ui import C, feature, hero, step, takeaway  # noqa: E402
-from utils import TARGET, facts, load_airports, load_metadata, load_metric_tables, load_routes, load_sample  # noqa: E402
+from ui import C, callout, risk_colour, section, strip, takeaway, ticket  # noqa: E402
+from utils import (CARRIER_NAMES, TARGET, build_feature_row, condition_rates, facts, load_metadata,  # noqa: E402
+                   load_metric_tables, load_model, load_sample)
 
 df = load_sample()
 F = facts()
@@ -14,86 +16,83 @@ meta = load_metadata()
 test, *_ = load_metric_tables()
 best = meta["final_model"]
 r = test.loc[best]
+thr = float(meta["threshold"])
+model = load_model()
+tomorrow = dt.date.today() + dt.timedelta(days=1)
 
 
-@st.cache_data
-def route_map():
-    ap = load_airports().set_index("IATA")
-    routes = load_routes().nlargest(60, "FLIGHTS")
-    rate = df.groupby(["ORIGIN", "DEST"])[TARGET].mean()
-    fig = go.Figure()
-    for _, rr in routes.iterrows():
-        if rr.ORIGIN not in ap.index or rr.DEST not in ap.index:
-            continue
-        o, d = ap.loc[rr.ORIGIN], ap.loc[rr.DEST]
-        v = rate.get((rr.ORIGIN, rr.DEST), 0.2)
-        col = "#6EE7D7" if v < 0.2 else ("#FBBF24" if v < 0.27 else "#F87171")
-        fig.add_trace(go.Scattergeo(lon=[o.LON, d.LON], lat=[o.LAT, d.LAT], mode="lines",
-                                    line=dict(width=1.2, color=col), opacity=.75, hoverinfo="skip"))
-    hubs = ap.loc[ap.index.intersection(df.ORIGIN.value_counts().head(25).index)]
-    fig.add_trace(go.Scattergeo(lon=hubs.LON, lat=hubs.LAT, text=hubs.index, mode="markers+text", textposition="top center",
-                                textfont=dict(color="#C9DCE5", size=9), marker=dict(size=5, color="white"), hoverinfo="text"))
-    fig.update_geos(scope="usa", bgcolor="rgba(0,0,0,0)", landcolor="#16404F", lakecolor="#0B1F2A", subunitcolor="#1E5566",
-                    showlakes=True, showsubunits=True)
-    fig.update_layout(height=300, margin=dict(l=0, r=0, t=0, b=0), showlegend=False, paper_bgcolor="rgba(0,0,0,0)")
-    return fig
+@st.cache_data(ttl=3600)
+def departures(day: dt.date) -> pd.DataFrame:
+    """Twelve typical flights on busy routes, scored by the model for `day` under normal conditions."""
+    top = df.groupby(["OP_UNIQUE_CARRIER", "ORIGIN", "DEST"]).size().nlargest(80).reset_index()
+    picks = top.groupby("ORIGIN").head(1).head(12)
+    hours = [6, 7, 8, 9, 11, 12, 14, 15, 17, 18, 19, 20]
+    rows = []
+    for (_, rr), h in zip(picks.iterrows(), hours):
+        dur = int(df[(df.ORIGIN == rr.ORIGIN) & (df.DEST == rr.DEST)].SCHED_DURATION.median())
+        arr = (h * 60 + 15 + dur) % 1440
+        prev = condition_rates(rr.ORIGIN, rr.DEST, rr.OP_UNIQUE_CARRIER, "⛅ Normal")
+        X, _ = build_feature_row(rr.OP_UNIQUE_CARRIER, rr.ORIGIN, rr.DEST, day, h * 100 + 15, (arr // 60) * 100 + arr % 60, *prev.values())
+        rows.append({"time": f"{h:02d}:15", "carrier": rr.OP_UNIQUE_CARRIER, "from": rr.ORIGIN, "to": rr.DEST,
+                     "risk": float(model.predict_proba(X)[:, 1][0])})
+    return pd.DataFrame(rows).sort_values("time")
 
 
-left, right = st.columns([1.15, 1], vertical_alignment="center")
+left, right = st.columns([1, 1.15], gap="large", vertical_alignment="center")
 with left:
-    hero("Machine Learning and Data Analytics coursework · Student 00017497",
-         "Will my flight arrive late?",
-         f"**{F['n_flights'] / 1e6:.1f} million** U.S. domestic flights from twelve months of government records, explored and "
-         f"modelled to estimate, before take-off, the chance that a flight arrives **15 minutes or more late**. The final model "
-         f"warns about **{r['TPR (Recall)']:.0%}** of late flights in advance.")
-    st.write("")
-    b1, b2 = st.columns(2)
-    with b1.container(key="cta"):
-        st.page_link("views/checker.py", label="Check a flight", icon=":material/flight_takeoff:", use_container_width=True)
-    with b2.container(key="cta2"):
-        st.page_link("views/dashboard.py", label="Explore the delays", icon=":material/monitoring:", use_container_width=True)
+    st.markdown('<span class="gate">GATE A1 <span>· MACHINE LEARNING COURSEWORK · 00017497</span></span>', unsafe_allow_html=True)
+    st.markdown(f"<h1 style='font-size:3rem;line-height:1.05;margin:.6rem 0 .8rem 0'>Will your flight<br>be <span style='background:{C['yellow']};"
+                f"padding:0 .25rem'>on time?</span></h1>", unsafe_allow_html=True)
+    st.markdown(f"<p style='font-size:1.08rem;color:#4A4A4F;max-width:30rem'>A model trained on <b>{F['n_flights'] / 1e6:.1f} million</b> U.S. "
+                f"domestic flights estimates, before departure, the chance that a flight lands <b>15 minutes or more late</b>. "
+                f"It warns about <b>{r['TPR (Recall)']:.0%}</b> of late flights in advance.</p>", unsafe_allow_html=True)
+    a, b = st.columns(2)
+    a.page_link("views/checker.py", label="Check my flight", icon=":material/search:", use_container_width=True)
+    b.page_link("views/dashboard.py", label="See delay patterns", icon=":material/bar_chart:", use_container_width=True)
 with right:
-    with st.container(key="mapcard"):
-        st.plotly_chart(route_map(), width="stretch", config={"displayModeBar": False})
-        st.markdown('<div style="font-size:.74rem;color:#8FB0C0;text-align:center;margin-top:-.5rem">60 busiest routes · '
-                    '<span style="color:#6EE7D7">teal</span> = usually on time, <span style="color:#FBBF24">amber</span> = often late, '
-                    '<span style="color:#F87171">red</span> = late more than 27 % of the time</div>', unsafe_allow_html=True)
+    dep = departures(tomorrow)
+    rows = ""
+    for _, d in dep.iterrows():
+        col = risk_colour(d.risk, thr)
+        status = "DELAY RISK" if d.risk >= thr else "ON TIME"
+        flaps = "".join(f'<span class="flap">{ch}</span>' for ch in d["to"])
+        rows += (f"<tr><td class='y'>{d.time}</td><td>{d.carrier}</td><td>{d['from']}</td><td>{flaps}</td>"
+                 f"<td><span class='status' style='background:{col};color:#111'>{status}</span></td><td class='y'>{d.risk:.0%}</td></tr>")
+    st.markdown(f"""<div class="board"><div class="head"><span>✈ DEPARTURES · {tomorrow:%a %d %b %Y}</span><span>PREDICTED</span></div>
+<table><tr><th>TIME</th><th>AIRLINE</th><th>FROM</th><th>TO</th><th>STATUS</th><th>RISK</th></tr>{rows}</table></div>""",
+                unsafe_allow_html=True)
+    st.caption("Typical flights on busy routes, scored live by the model for tomorrow, assuming a normal day before. "
+               "Risk = chance of landing 15+ minutes late.")
 
 st.write("")
-k = st.columns(4)
-k[0].metric("Flights analysed", f"{F['n_flights']:,}", help="Flights that actually operated, after cleaning")
-k[1].metric("Arrive 15+ min late", f"{df[TARGET].mean():.1%}", help="Roughly one flight in four or five")
-k[2].metric("ROC-AUC (ranking)", f"{r['ROC-AUC']:.2f}", help="0.5 = guessing, 1.0 = perfect. Measured on the newest, unseen months")
-k[3].metric("Alarms that are right", f"{r['Precision']:.0%}", f"vs {test.loc['Baseline (prior)', 'PR-AUC']:.0%} if random",
-            help="Precision of the final model on the test months")
+strip([("Flights analysed", f"{F['n_flights'] / 1e6:.2f}M", f"{F['n_raw']:,} records, 12 monthly files"),
+       ("Land 15+ min late", f"{df[TARGET].mean():.1%}", "about one flight in four or five"),
+       ("Ranking quality", f"{r['ROC-AUC']:.2f}", "ROC-AUC on unseen months (0.5 = guessing)"),
+       ("Alarms that are right", f"{r['Precision']:.0%}", f"vs {test.loc['Baseline (prior)', 'PR-AUC']:.0%} if random")])
 
-st.subheader("What you can do here")
-cards = [
-    ("📊", "Delay dashboard", "Filter by airline, airport, month and hour to see when and where flights run late.", "views/dashboard.py"),
-    ("🛫", "Delay checker", "Describe a flight and get its delay risk, the reasons behind it and what would lower it.", "views/checker.py"),
-    ("📈", "Model performance", "How the four models compare on unseen flights, where they struggle and what drives them.", "views/performance.py"),
-    ("🧪", "Model lab", "Choose the data, an algorithm and its settings, train it live and compare your runs.", "views/lab.py"),
-]
-cols = st.columns(4)
-for c, (ic, t, x, link) in zip(cols, cards):
-    with c:
-        feature(ic, t, x)
-        st.page_link(link, label="Open", icon=":material/arrow_forward:")
+section("01", "What you can do here")
+c = st.columns(4)
+items = [("CHECK", "Check a flight", "Enter airline, route, date and time. Get the delay risk, why, and how to lower it.", "views/checker.py"),
+         ("EXPLORE", "Delay patterns", "When, where and with which airlines flights run late, with a takeaway under every chart.", "views/dashboard.py"),
+         ("EVALUATE", "How good is the model?", "Four models compared on flights they never saw: curves, thresholds, weak spots.", "views/performance.py"),
+         ("BUILD", "Train your own", "Pick the inputs and an algorithm, train it live and compare your runs.", "views/lab.py")]
+for col, (tag, h, t, link) in zip(c, items):
+    with col:
+        ticket(tag, h, t)
+        st.page_link(link, label="Go", icon=":material/arrow_forward:")
 
-st.subheader("How the model was built")
-a, b = st.columns(2)
-with a:
-    step(1, "Data", f"Twelve monthly files from the U.S. Bureau of Transportation Statistics, one for each calendar month "
-         f"({F['period']}): {F['n_raw']:,} flights, joined with an airport database.")
-    step(2, "Preparation", "Duplicates and a mismatched airport code fixed; cancelled and diverted flights set aside; new features "
-         "for time of day, holidays, airport busyness and yesterday's disruption.")
-with b:
-    step(3, "Models", "Logistic Regression, a Decision Tree, a Random Forest and LightGBM, each tuned with a randomised search "
-         "on a separate validation month.")
-    step(4, "Honest test", f"Trained on {F['train_from']} – {F['train_to']}, graded once on the newest "
-         f"{F['test_rows']:,} flights ({F['test_from']} – {F['test_to']}). Final model: **{best}**.")
+section("02", "How the model was built")
+c = st.columns(4)
+steps = [("DATA", "Collect", f"Twelve monthly files from the U.S. Bureau of Transportation Statistics ({F['period']}), joined with an airport database."),
+         ("PREPARE", "Clean & enrich", "Fixed errors and a mismatched airport code, set cancelled flights aside, added time of day, holidays, airport busyness and yesterday's disruption."),
+         ("TRAIN", "Four models", "Logistic Regression, Decision Tree, Random Forest and LightGBM, each tuned on a separate validation month."),
+         ("TEST", "Honest grade", f"Graded once on the newest {F['test_rows']:,} flights ({F['test_from']} – {F['test_to']}). Winner: {best}.")]
+for col, (tag, h, t) in zip(c, steps):
+    with col:
+        ticket(tag, h, t)
 
 h = df.groupby("DEP_HOUR")[TARGET].mean()
-takeaway(f"**The biggest single pattern:** flights leaving 17:00–20:59 arrive late {h.loc[17:20].mean():.0%} of the time, "
-         f"about {h.loc[17:20].mean() / h.loc[5:6].mean():.1f}× more often than first-wave flights at 05:00–06:59 "
-         f"({h.loc[5:6].mean():.0%}). Delays snowball through the day.")
+st.write("")
+takeaway(f"Flights leaving 17:00–20:59 land late {h.loc[17:20].mean():.0%} of the time, about {h.loc[17:20].mean() / h.loc[5:6].mean():.1f}× more "
+         f"often than first-wave flights at 05:00–06:59 ({h.loc[5:6].mean():.0%}). Delays snowball through the day.")
+callout("Airline codes on the board: " + ", ".join(f"{k} = {v}" for k, v in CARRIER_NAMES.items()) + ".", "KEY")

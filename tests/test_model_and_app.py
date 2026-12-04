@@ -78,7 +78,7 @@ def test_streamlit_page_runs_without_errors(page):
     at = AppTest.from_file(str(page), default_timeout=180).run()
     assert not at.exception, [e.value for e in at.exception]
     if page.stem == "checker":
-        assert any("Chance of arriving 15+ min late" in m.value for m in at.markdown)
+        assert any("Chance of landing 15+ min late" in m.value for m in at.markdown)
     if page.stem == "lab":
         at.button[0].click().run(timeout=300)
-        assert not at.exception and any("ROC-AUC" in m.label for m in at.metric)
+        assert not at.exception and any("Late flights caught" in m.value for m in at.markdown)

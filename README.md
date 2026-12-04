@@ -98,17 +98,17 @@ docker run --rm -v "$PWD":/app flight-delay \
 3. Deploy. The app needs only `data/processed/` and `models/`, not the raw CSVs.
 
 ## App pages
-A clean, non-technical interface: grouped navigation with icons, a plain-language intro on every page, insight cards and an
-automatically computed takeaway under each chart. Inputs are mirrored in the page address, so any view can be shared.
+A "departure board" design: top navigation bar (no sidebar), a black board with yellow figures for the key numbers, ticket-style
+cards and a plain-language takeaway under each chart. Inputs are mirrored in the page address, so any view can be shared.
 
-| Section | Page | Content |
+| Gate | Page | Content |
 |---|---|---|
-| — | Overview | The question, headline numbers, a map of the 60 busiest routes coloured by delay rate, how the model was built |
-| Explore | Delay dashboard | Filters (airline, airport, months, departure hour), KPI row, insight cards, tabs for seasons, hours, airlines & airports, day-by-day, correlations and raw data |
-| Explore | Delay checker | Live estimate (no button) in a boarding-pass card: risk %, risk level, comparison with the route's history; "What would change the risk?" cards; SHAP explanation; best departure time; batch CSV scoring |
-| Model | Model performance | Test KPIs, model comparison with confidence intervals, ROC/PR curves, alarm-threshold explorer, per-segment performance, permutation importance |
-| Model | Model lab | Choose feature groups and training size, pick an algorithm and its settings (or the notebook's tuned ones), train live, compare runs |
-| Model | Data & method | Sources, the six preparation steps with interactive demos, limitations, ethics and a glossary |
+| A1 | Departures | The question, a live departure board predicting tomorrow's flights on busy routes, headline numbers, what the app does and how the model was built |
+| B2 | Check a flight | Search bar (airline, from, to, date, times); live risk banner and gauge, comparison with the route's history; "What would change the risk?" scenarios; SHAP explanation; risk across departure times; batch CSV scoring |
+| C3 | Delay patterns | Filters in a popover (airline, airport, months, hour), stat strip, sections for seasons, time of day, airlines & airports (map), day-by-day calendar, correlations and raw data |
+| D4 | How good is the model? | Test metrics, model comparison with confidence intervals, ROC/PR curves, alarm-threshold explorer, per-segment performance, permutation importance |
+| E5 | Train your own | Choose feature groups and training size, pick an algorithm and its settings (or the notebook's tuned ones), train live, compare runs |
+| F6 | Data & method | Sources, the six preparation steps with interactive demos, limitations, ethics and a glossary |
 
 ## Data sources and licences
 * **U.S. Bureau of Transportation Statistics**, *Reporting Carrier On-Time Performance (1987–present)*, TranStats:

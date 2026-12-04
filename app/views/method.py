@@ -8,7 +8,7 @@ import plotly.express as px  # noqa: E402
 import streamlit as st  # noqa: E402
 from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler  # noqa: E402
 
-from ui import C, GLOSSARY, header, insight, note, step, takeaway  # noqa: E402
+from ui import C, GLOSSARY, note, section, takeaway, ticket, title  # noqa: E402
 from utils import HIGH_CARD_CATEGORICAL, LOW_CARD_CATEGORICAL, TARGET, facts, load_metadata, load_metric_tables, load_sample  # noqa: E402
 
 F = facts()
@@ -18,18 +18,23 @@ df = load_sample()
 test = load_metric_tables()[0]
 auc = test.loc[meta["final_model"], "ROC-AUC"]
 
-header("Data & method", "Where the data comes from, how it was cleaned and prepared, and what the model can and cannot do.")
-t_data, t_prep, t_limits, t_gloss = st.tabs([":material/database: The data", ":material/cleaning_services: Preparation steps",
-                                             ":material/warning: Limitations & ethics", ":material/menu_book: Glossary"])
+title("GATE F6", "Data & method", "Where the data comes from, how it was cleaned and prepared, and what the model can and cannot do.")
+view = st.pills("Section", ["The data", "Preparation steps", "Limitations & ethics", "Glossary"], default="The data",
+                label_visibility="collapsed") or "The data"
+t_data = st.container() if view == "The data" else None
+t_prep = st.container() if view == "Preparation steps" else None
+t_limits = st.container() if view == "Limitations & ethics" else None
+t_gloss = st.container() if view == "Glossary" else None
 
-with t_data:
+if t_data:
+  with t_data:
     i = st.columns(3)
     with i[0]:
-        insight("Raw records", f"{F['n_raw']:,}", "12 monthly files, one per calendar month")
+        ticket("RAW RECORDS", f"{F['n_raw']:,}", "12 monthly files, one per calendar month")
     with i[1]:
-        insight("Flights modelled", f"{F['n_flights']:,}", f"{F['n_excluded']:,} cancelled or diverted flights set aside")
+        ticket("FLIGHTS MODELLED", f"{F['n_flights']:,}", f"{F['n_excluded']:,} cancelled or diverted flights set aside")
     with i[2]:
-        insight("Airports · airlines", f"{F['n_airports']} · 14", "Joined with the OurAirports database")
+        ticket("AIRPORTS · AIRLINES", f"{F['n_airports']} · 14", "Joined with the OurAirports database")
     st.write("")
     st.markdown(f"""
 | Source | What it contains | Licence |
@@ -40,16 +45,17 @@ with t_data:
 """)
     note("The months are not one continuous year: April–September 2025 and January–March 2026 are missing. Every calendar month "
          "is present once, so every season is covered.")
-    st.subheader("Method in one minute")
-    step(1, "The question", "Will a flight arrive 15+ minutes late? Supervised binary classification; about one flight in five is late.")
-    step(2, "Only pre-departure information", "Timetable, airline, airports, airport busyness, holidays and yesterday's disruption.")
-    step(3, "Split by date", f"Learn on {F['train_from']} – {F['train_to']}, tune on {F['val_from']} – {F['val_to']}, "
+    section("M", "Method in one minute")
+    ticket("STEP 1", "The question", "Will a flight arrive 15+ minutes late? Supervised binary classification; about one flight in five is late.")
+    ticket("STEP 2", "Only pre-departure information", "Timetable, airline, airports, airport busyness, holidays and yesterday's disruption.")
+    ticket("STEP 3", "Split by date", f"Learn on {F['train_from']} – {F['train_to']}, tune on {F['val_from']} – {F['val_to']}, "
          f"grade once on {F['test_from']} – {F['test_to']}.")
-    step(4, "Four models", "Logistic Regression, Decision Tree, Random Forest and LightGBM, each tuned by randomised search.")
-    step(5, "Honest metrics", "PR-AUC (main), ROC-AUC, recall, specificity, precision, F1 and the Brier score, with bootstrap confidence intervals.")
+    ticket("STEP 4", "Four models", "Logistic Regression, Decision Tree, Random Forest and LightGBM, each tuned by randomised search.")
+    ticket("STEP 5", "Honest metrics", "PR-AUC (main), ROC-AUC, recall, specificity, precision, F1 and the Brier score, with bootstrap confidence intervals.")
 
-with t_prep:
-    seg = st.segmented_control("Step", ["1 Clean", "2 Missing values", "3 Outliers", "4 New features", "5 Encode & scale", "6 Split"],
+if t_prep:
+  with t_prep:
+    seg = st.pills("Step", ["1 Clean", "2 Missing values", "3 Outliers", "4 New features", "5 Encode & scale", "6 Split"],
                                default="1 Clean") or "1 Clean"
     if seg.startswith("1"):
         a, b = st.columns([3, 2])
@@ -142,10 +148,11 @@ database, so many flights would have lost their airport information. It was matc
         takeaway("Splitting by date mimics real use: the model always predicts days it has not seen. A random shuffle would leak "
                  "same-day weather between training and testing and overstate the scores.")
 
-with t_limits:
+if t_limits:
+  with t_limits:
     a, b = st.columns(2, gap="medium")
     with a:
-        st.subheader("What the model cannot do")
+        section("!", "What the model cannot do")
         st.markdown(f"""
 - **No weather data.** Same-day storms are the biggest cause of delays, so the model notices them a day late, through yesterday's disruption.
 - **Gaps in the timeline.** Each season is seen in only one year, so seasonal patterns contain that year's weather.
@@ -153,7 +160,7 @@ with t_limits:
 - **Moderate accuracy.** ROC-AUC ≈ {auc:.2f}: clearly better than guessing, but it should support decisions, not make them.
 """)
     with b:
-        st.subheader("Responsible use")
+        section("✓", "Responsible use")
         st.markdown("""
 - **No personal data.** The records describe flights, not passengers.
 - **Fairness.** The model is less accurate for some airlines; publishing raw risk scores could unfairly hurt their reputation.
@@ -161,7 +168,8 @@ with t_limits:
 - **Feedback loops.** If airlines act on the predictions, delay patterns change, so the model must be monitored and retrained.
 """)
 
-with t_gloss:
+if t_gloss:
+  with t_gloss:
     cols = st.columns(2)
     for i, (k_, v) in enumerate(GLOSSARY.items()):
         cols[i % 2].markdown(f"**{k_}**  \n{v}")

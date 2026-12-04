@@ -11,12 +11,12 @@ from sklearn.pipeline import Pipeline  # noqa: E402
 
 from src.features import LAG_FEATURES  # noqa: E402
 from src.modeling import best_f1_threshold, evaluate, make_estimator, make_preprocessor  # noqa: E402
-from ui import MODEL_COLORS, header, note, takeaway  # noqa: E402
+from ui import MODEL_COLORS, note, section, strip, takeaway, title  # noqa: E402
 from utils import HIGH_CARD_CATEGORICAL, LOW_CARD_CATEGORICAL, NUMERIC_FEATURES, TARGET, facts, load_metadata, load_sample  # noqa: E402
 
 F = facts()
-header("Model lab", "Choose what information the model sees, pick an algorithm and its settings, then train it and see how it "
-       f"scores on the newest flights (**{F['test_from']} – {F['test_to']}**), which it has never seen.")
+title("GATE E5", "Train your own", "Choose what information the model sees, pick an algorithm and its settings, then train it and see how it "
+      f"scores on the newest flights (**{F['test_from']} – {F['test_to']}**), which it has never seen.")
 df = load_sample()
 meta = load_metadata()
 
@@ -34,18 +34,19 @@ GROUPS = {
     "Yesterday's disruption": LAG_FEATURES,
 }
 
-a, b = st.columns(2, gap="medium")
+section("1", "What the model may use")
+a, b = st.columns([1.1, 1], gap="large")
 with a:
-    with st.container(border=True, height=480):
-        st.markdown("**1. Data and features**")
+    if True:
+        st.markdown("**Inputs**")
         chosen = [g for g in GROUPS if st.toggle(g, value=True, key=f"g_{g}")]
         use_cats = st.toggle("Airline, airports and route", value=True, help="Categories, target-encoded inside the pipeline")
         n_train = st.select_slider("Training flights (random sample of the training months)", [10_000, 25_000, 50_000, 100_000, 150_000], value=50_000)
         note("Always applied, as in the notebook: missing values filled with the median, numbers standardised, airlines one-hot "
              "encoded, airports and routes target-encoded with cross-fitting.")
 with b:
-    with st.container(border=True, height=480):
-        st.markdown("**2. Algorithm and settings**")
+    if True:
+        st.markdown("**Algorithm and settings**")
         name = st.selectbox("Algorithm", list(ABOUT), index=3)
         note(ABOUT[name])
         tuned = st.toggle("Use the settings found by the search in the notebook", value=True)
@@ -97,6 +98,7 @@ def fit(name, params_t, feats_t, low_t, high_t, n_train):
 
 if "runs" not in st.session_state:
     st.session_state.runs = []
+section("2", "Train and score")
 if st.button("Train the model", type="primary", icon=":material/play_arrow:"):
     with st.spinner(f"Training {name} on {n_train:,} flights…"):
         pipe, secs = fit(name, tuple(sorted(params.items())), tuple(feats), tuple(low), tuple(high), n_train)
@@ -108,19 +110,15 @@ if st.button("Train the model", type="primary", icon=":material/play_arrow:"):
                                   "Seconds": round(secs, 1), "ROC-AUC": mt["ROC-AUC"], "PR-AUC": mt["PR-AUC"], "Recall": mt["TPR (Recall)"],
                                   "Precision": mt["Precision"], "F1": mt["F1"], "_curve": roc_curve(test[TARGET], pt)[:2]})
     base = test[TARGET].mean()
-    m = st.columns(4)
-    m[0].metric("ROC-AUC (test)", f"{mt['ROC-AUC']:.3f}", f"{mt['ROC-AUC'] - 0.5:+.3f} vs guessing")
-    m[1].metric("PR-AUC (test)", f"{mt['PR-AUC']:.3f}", f"{mt['PR-AUC'] - base:+.3f} vs guessing")
-    m[2].metric("Late flights caught", f"{mt['TPR (Recall)']:.0%}")
-    m[3].metric("Alarms that are right", f"{mt['Precision']:.0%}")
+    strip([("ROC-AUC", f"{mt['ROC-AUC']:.3f}", f"{mt['ROC-AUC'] - 0.5:+.3f} vs guessing"), ("PR-AUC", f"{mt['PR-AUC']:.3f}", f"{mt['PR-AUC'] - base:+.3f} vs guessing"),
+           ("Late flights caught", f"{mt['TPR (Recall)']:.0%}", "recall"), ("Alarms that are right", f"{mt['Precision']:.0%}", "precision")])
     takeaway(f"Trained in {secs:.1f} s. Out of every 100 late flights this model flags **{mt['TPR (Recall)'] * 100:.0f}**; when it raises "
              f"an alarm it is right **{mt['Precision']:.0%}** of the time, against {base:.0%} for random alarms.")
 else:
-    st.markdown('<div class="plain" style="color:#94A3B8">Choose the data and the algorithm above, then press <b>Train the model</b>. '
-                'Each run is added to a leaderboard so you can compare.</div>', unsafe_allow_html=True)
+    note("Choose the inputs and the algorithm above, then press **Train the model**. Each run is added to a leaderboard so you can compare.")
 
 if st.session_state.runs:
-    st.subheader("Your runs")
+    section("3", "Your runs")
     lb = pd.DataFrame(st.session_state.runs).drop(columns="_curve").sort_values("PR-AUC", ascending=False)
     st.dataframe(lb, column_config={c: st.column_config.NumberColumn(format="%.3f") for c in ["ROC-AUC", "PR-AUC", "Recall", "Precision", "F1"]},
                  hide_index=True, width="stretch")

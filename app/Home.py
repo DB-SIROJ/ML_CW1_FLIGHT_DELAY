@@ -1,28 +1,20 @@
-"""Entry point: navigation and the shared look. Run with `streamlit run app/Home.py`."""
-from pathlib import Path
-
+"""Entry point: top navigation and the shared look. Run with `streamlit run app/Home.py`."""
 import streamlit as st
 
-st.set_page_config(page_title="Flight Delay Lab", page_icon="✈️", layout="wide")
+st.set_page_config(page_title="Flight Delay Lab", page_icon="✈️", layout="wide", initial_sidebar_state="collapsed")
 
-from ui import footer, inject_css, sidebar_info  # noqa: E402
+from ui import footer, inject_css  # noqa: E402
 from utils import load_metadata  # noqa: E402
 
-pages = {
-    "": [st.Page("views/overview.py", title="Overview", icon=":material/home:", default=True)],
-    "Explore": [
-        st.Page("views/dashboard.py", title="Delay dashboard", icon=":material/monitoring:"),
-        st.Page("views/checker.py", title="Delay checker", icon=":material/flight_takeoff:"),
-    ],
-    "Model": [
-        st.Page("views/performance.py", title="Model performance", icon=":material/query_stats:"),
-        st.Page("views/lab.py", title="Model lab", icon=":material/science:"),
-        st.Page("views/method.py", title="Data & method", icon=":material/description:"),
-    ],
-}
+pages = [
+    st.Page("views/overview.py", title="Departures", icon=":material/flight_takeoff:", default=True),
+    st.Page("views/checker.py", title="Check a flight", icon=":material/search:"),
+    st.Page("views/dashboard.py", title="Delay patterns", icon=":material/bar_chart:"),
+    st.Page("views/performance.py", title="How good is the model?", icon=":material/verified:"),
+    st.Page("views/lab.py", title="Train your own", icon=":material/tune:"),
+    st.Page("views/method.py", title="Data & method", icon=":material/menu_book:"),
+]
 inject_css()
-st.logo(str(Path(__file__).parent / "static" / "logo.png"), size="large", icon_image=str(Path(__file__).parent / "static" / "icon.png"))
-nav = st.navigation(pages)
-sidebar_info(load_metadata()["final_model"])
+nav = st.navigation(pages, position="top")
 nav.run()
-footer()
+footer(load_metadata()["final_model"])
