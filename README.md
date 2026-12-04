@@ -1,4 +1,4 @@
-# ✈️ Predicting U.S. Flight Arrival Delays (Q1 2025)
+# ✈️ Predicting U.S. Flight Arrival Delays (12 months, 2025–2026)
 
 End-to-end machine-learning project for **6COSC017C-n Machine Learning and Data Analytics (CW1)**.
 
@@ -7,27 +7,26 @@ arrives **≥ 15 minutes late** (the U.S. DOT definition, `ARR_DEL15`).
 
 | | |
 |---|---|
-| **Data** | 1,645,503 flights, Jan–Mar 2025 (U.S. BTS On-Time Performance) + OurAirports metadata |
-| **Task** | Supervised binary classification (19.7 % positive class) |
+| **Data** | 7,032,057 flights in 12 monthly files, one per calendar month (Jan–Mar 2025, Oct–Dec 2025, Apr–Sep 2026; U.S. BTS On-Time Performance) + OurAirports metadata |
+| **Task** | Supervised binary classification (21.6 % positive class in training) |
 | **Models** | Logistic Regression · Decision Tree · Random Forest · LightGBM (tuned) |
-| **Validation** | Temporal split: train Jan–Feb · validate 1–14 Mar · test 15–31 Mar |
-| **Final model** | LightGBM: test ROC-AUC 0.672, PR-AUC 0.381 (no-skill PR-AUC = 0.218), best calibration |
+| **Validation** | Temporal split: train Jan 2025 – Jun 2026 · validate Jul 2026 · test Aug–Sep 2026 (newest data) |
+| **Final model** | LightGBM: test ROC-AUC 0.712, PR-AUC 0.434 (no-skill PR-AUC = 0.249) |
 | **App** | Multi-page Streamlit dashboard: exploration, preprocessing, live training, prediction, evaluation |
 | **Tests** | 24 pytest tests (cleaning, leakage checks, models, saved artefacts, every app page), run by GitHub Actions |
 | **Live demo** | https://flight-delay-cw1.streamlit.app |
 
-## Results (held-out test set, 328,360 flights)
+## Results (held-out test set: 1,157,797 flights, Aug–Sep 2026)
 
 | Model | TPR (Recall) | TNR | ROC-AUC | PR-AUC | Precision | F1 | Brier |
 |---|---|---|---|---|---|---|---|
-| Baseline (prior) | 0.000 | 1.000 | 0.500 | 0.218 | 0.000 | 0.000 | 0.171 |
-| Logistic Regression | 0.792 | 0.437 | **0.675** | 0.357 | 0.282 | **0.416** | 0.224 |
-| Decision Tree | 0.786 | 0.397 | 0.648 | 0.355 | 0.266 | 0.398 | 0.243 |
-| Random Forest | 0.766 | 0.465 | 0.672 | 0.369 | 0.285 | 0.416 | 0.209 |
-| **LightGBM** | 0.661 | **0.574** | 0.672 | **0.381** | **0.302** | 0.414 | **0.160** |
+| Baseline (prior) | 0.000 | 1.000 | 0.500 | 0.249 | 0.000 | 0.000 | 0.188 |
+| Logistic Regression | 0.620 | 0.675 | 0.701 | 0.421 | 0.388 | 0.477 | 0.170 |
+| Decision Tree | 0.684 | 0.583 | 0.682 | 0.398 | 0.352 | 0.465 | 0.174 |
+| Random Forest | 0.629 | 0.674 | 0.706 | 0.427 | 0.390 | 0.482 | 0.216 |
+| **LightGBM** | 0.606 | 0.702 | 0.712 | 0.434 | 0.403 | 0.484 | 0.168 |
 
-Thresholds were chosen on the validation period to maximise F1. A random 80/20 split would report ROC-AUC 0.761 for the
-same model. That figure is optimistic because flights from the same storm day end up in both train and test.
+Thresholds were chosen on the validation month to maximise F1. A random 80/20 split would report ROC-AUC 0.748 for the same model. That figure is optimistic because flights from the same storm day end up in both train and test.
 
 ## Repository structure
 
@@ -38,7 +37,7 @@ same model. That figure is optimistic because flights from the same storm day en
 │   ├── utils.py              #   cached loaders + feature builder for inference
 │   └── views/                #   overview · explore · prep · lab · results · checker · about
 ├── data/
-│   ├── raw/                  # BTS monthly CSVs (Jan, Feb, Mar 2025)
+│   ├── raw/                  # 12 BTS monthly files, Flights_YYYY_MM.csv.gz
 │   ├── external/airports.csv # OurAirports metadata
 │   └── processed/            # 150k-row sample + airport lookup used by the app
 ├── models/                   # final_model.joblib, metrics, bootstrap CIs, importance, predictions sample
@@ -66,7 +65,7 @@ source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-**Run the notebook** (takes about 20 minutes on a 2-core laptop; regenerates `models/` and `reports/figures/`):
+**Run the notebook** (takes about 45 minutes on a 2-core, 8 GB laptop; regenerates `models/` and `reports/figures/`):
 ```bash
 jupyter notebook notebooks/flight_delay_analysis.ipynb
 # or headless:
