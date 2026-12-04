@@ -57,7 +57,8 @@ hhmm = lambda t: t.hour * 100 + t.minute  # noqa: E731
 
 # ------------------------------------------------------------------ search bar
 with st.container(border=True):
-    c = st.columns([1.25, 1.5, 1.5, 0.9, 0.75, 0.75])
+    c = st.columns([1.2, 1.6, 1.6])
+    c += st.columns([1.2, 1, 1, 0.6])[:3]
     carriers = list(CARRIER_NAMES)
     a0 = qp.get("airline", "DL")
     carrier = c[0].selectbox("Airline", carriers, index=carriers.index(a0) if a0 in carriers else 0, format_func=lambda k: f"{CARRIER_NAMES[k]}")
@@ -85,12 +86,12 @@ with st.container(border=True):
                     f"{origin} {prev['origin']:.0%} · {dest} {prev['dest']:.0%} · airline {prev['carrier']:.0%} · all U.S. {prev['national']:.0%}.</span>",
                     unsafe_allow_html=True)
     else:
-        cc = st.columns([1.3, 3])
+        cc = [st.container(), st.container()]
         c0 = qp.get("cond", "⛅ Normal")
         cond = cc[0].pills("Conditions the day before", list(CONDITION_LEVELS), default=c0 if c0 in CONDITION_LEVELS else "⛅ Normal",
                            help="Not in the data for this date: pick what the news or your airline says. Each option uses that airport's own history.")
         prev = condition_rates(origin, dest, carrier, cond or "⛅ Normal")
-        cc[1].markdown(f"<div class='note' style='margin-top:1.9rem'>Assumed share of disrupted flights the day before: {origin} {prev['origin']:.0%} · "
+        cc[1].markdown(f"<div class='note'>Assumed share of disrupted flights the day before: {origin} {prev['origin']:.0%} · "
                        f"{dest} {prev['dest']:.0%} · airline {prev['carrier']:.0%} · all U.S. {prev['national']:.0%}</div>", unsafe_allow_html=True)
 st.query_params.from_dict({"airline": carrier, "from": origin, "to": dest, "date": str(date), "dep": f"{dep:%H:%M}",
                            "arr": f"{arr:%H:%M}", **({"cond": cond} if cond else {})})
@@ -122,7 +123,8 @@ with r1:
     <div><div class="lbl">This route, historically</div><div class="val">{"—" if np.isnan(route_rate) else f"{route_rate:.0%} late"}</div></div>
   </div>
   <div class="msg">{o.AIRPORT_NAME} → {d_.AIRPORT_NAME} with {CARRIER_NAMES[carrier]}. The model raises an alarm above {thr:.0%},
-  so this flight is <b style="color:{col}">{"likely to be delayed" if p >= thr else "likely to be on time"}</b>.</div>
+  so this flight is <b style="color:{col}">{"flagged as a delay risk" if p >= thr else "not flagged"}</b>: a {p:.0%} risk still means
+  it lands on time about {1 - p:.0%} of the time{" (higher risk than usual)" if p > base_rate * 1.1 else ""}.</div>
 </div>""", unsafe_allow_html=True)
 with r2:
     g = go.Figure(go.Indicator(mode="gauge+number", value=p * 100, number={"suffix": "%", "font": {"family": "JetBrains Mono", "size": 40}},
@@ -131,7 +133,7 @@ with r2:
                                                 {"range": [thr * 100, max(thr * 1.6, .4) * 100], "color": "#FFE7B3"},
                                                 {"range": [max(thr * 1.6, .4) * 100, 60], "color": "#FDE2E3"}],
                                       "threshold": {"line": {"color": C["red"], "width": 3}, "value": thr * 100}}))
-    g.update_layout(height=230, margin=dict(t=20, b=0, l=20, r=20))
+    g.update_layout(height=240, margin=dict(t=25, b=10, l=45, r=45))
     st.plotly_chart(g, width="stretch", config={"displayModeBar": False})
     note(f"Green: below the alarm ({thr:.0%}). Amber: elevated. Red: high." + ("" if is_actual else f" New dates assume the patterns of {F['period']} still hold."))
 note("🔗 The page address follows your search, so you can copy it to share this exact estimate.")
@@ -153,15 +155,17 @@ scen.append(("After a calm day", predict(build_feature_row(carrier, origin, dest
 scen.append(("After a storm day", predict(build_feature_row(carrier, origin, dest, date, hhmm(dep), hhmm(arr), *condition_rates(origin, dest, carrier, "⛈️ Severe").values())[0])))
 alts = [k for k in route_hist.OP_UNIQUE_CARRIER.value_counts().index if k != carrier and k in CARRIER_NAMES][:5]
 if alts:
-    ba = min(alts, key=lambda k: predict(build_feature_row(k, origin, dest, date, hhmm(dep), hhmm(arr), *prev.values())[0]))
-    scen.append((f"Fly {CARRIER_NAMES[ba]} instead", predict(build_feature_row(ba, origin, dest, date, hhmm(dep), hhmm(arr), *prev.values())[0])))
+    alt_p = {k: predict(build_feature_row(k, origin, dest, date, hhmm(dep), hhmm(arr), *prev.values())[0]) for k in alts}
+    ba = min(alt_p, key=alt_p.get)
+    if alt_p[ba] < p - .01:  # only suggest an airline that lowers the risk by at least 1 point
+        scen.append((f"Fly {CARRIER_NAMES[ba]} instead", alt_p[ba]))
 
 s1, s2 = st.columns(2, gap="large")
 with s1:
     section("A", "What would change the risk?")
     sd = pd.DataFrame(scen, columns=["scenario", "risk"])[::-1]
     fig = go.Figure(go.Bar(x=sd.risk, y=sd.scenario, orientation="h", text=[f"{v:.0%}" for v in sd.risk], textposition="outside",
-                           marker_color=[C["board"] if s == "Your flight" else (C["green"] if v < p - .005 else (C["red"] if v > p + .005 else "#B9B5AC"))
+                           marker_color=[C["board"] if s == "Your flight" else (C["green"] if v < p - .01 else (C["red"] if v > p + .01 else "#B9B5AC"))
                                          for s, v in zip(sd.scenario, sd.risk)]))
     fig.add_vline(x=thr, line_dash="dot", line_color=C["red"], annotation_text="alarm", annotation_position="top")
     fig.update_layout(height=300, xaxis_tickformat=".0%", xaxis_range=[0, max(sd.risk.max() * 1.25, thr * 1.3)], margin=dict(t=20))
@@ -192,8 +196,11 @@ fig.add_trace(go.Scatter(x=hours, y=probs, mode="lines+markers", line=dict(color
                          fillcolor="rgba(255,184,0,.18)", hovertemplate="%{x}:00 → %{y:.0%}<extra></extra>", name="risk"))
 fig.add_trace(go.Scatter(x=[dep.hour], y=[p], mode="markers", marker=dict(size=14, color=C["yellow"], line=dict(color=C["board"], width=2)),
                          name="your flight", hovertemplate="your flight: %{y:.0%}<extra></extra>"))
-fig.add_hline(y=thr, line_dash="dot", line_color=C["red"], annotation_text="alarm", annotation_position="top left")
-fig.update_layout(height=300, yaxis_tickformat=".0%", xaxis=dict(title="departure hour", dtick=1), showlegend=False, margin=dict(t=20))
+fig.add_trace(go.Scatter(x=[hours[0] - .5, hours[-1] + .5], y=[thr, thr], mode="lines+text", line=dict(color=C["red"], dash="dot", width=2),
+                         text=[f"alarm {thr:.0%}", ""], textposition="top right", textfont=dict(color=C["red"]), hoverinfo="skip"))
+fig.update_layout(height=320, yaxis=dict(tickformat=".0%", range=[0, max(max(probs), thr) * 1.25]),
+                  xaxis=dict(title="departure hour", tickmode="array", tickvals=hours, ticktext=[f"{h:02d}" for h in hours],
+                             range=[hours[0] - .6, hours[-1] + .6]), showlegend=False, margin=dict(t=20, r=20))
 st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 note(f"Lowest risk at {hours[int(np.argmin(probs))]:02d}:00 ({min(probs):.0%}); highest at {hours[int(np.argmax(probs))]:02d}:00 ({max(probs):.0%}).")
 
@@ -220,7 +227,7 @@ with st.expander("Check many flights at once (CSV upload)", icon=":material/uplo
                 Xb = pd.concat([x for _, x in rows], ignore_index=True)[ALL_FEATURES]
                 out = inp.loc[[i for i, _ in rows]].copy()
                 out["delay_risk"] = model.predict_proba(Xb)[:, 1]
-                out["verdict"] = np.where(out.delay_risk >= thr, "likely delayed", "likely on time")
+                out["verdict"] = np.where(out.delay_risk >= thr, "delay risk", "low risk")
                 st.dataframe(out, column_config={"delay_risk": st.column_config.ProgressColumn("Delay risk", format="percent", min_value=0, max_value=1)},
                              hide_index=True, width="stretch")
                 st.download_button("Download results", out.to_csv(index=False).encode(), "predictions.csv", icon=":material/download:")

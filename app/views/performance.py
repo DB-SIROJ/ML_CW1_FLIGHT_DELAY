@@ -8,7 +8,7 @@ import plotly.graph_objects as go  # noqa: E402
 import streamlit as st  # noqa: E402
 from sklearn.metrics import confusion_matrix, precision_recall_curve, roc_auc_score, roc_curve  # noqa: E402
 
-from ui import C, MODEL_COLORS, note, strip, takeaway, ticket, title  # noqa: E402
+from ui import C, MODEL_COLORS, callout, note, section, strip, takeaway, ticket, title  # noqa: E402
 from utils import MODEL_NAMES, TARGET, facts, load_metadata, load_metric_tables  # noqa: E402
 
 test, val, ci, split, imp, preds = load_metric_tables()
@@ -33,12 +33,12 @@ view = st.pills("Section", ["Model comparison", "Curves", "Alarm threshold", "Wh
 if view == "Model comparison":
     c = st.columns(3)
     with c[0]:
-        ticket("WINNER", best, f"PR-AUC {r['PR-AUC']:.3f}, {r['PR-AUC'] / base:.2f}× the no-skill level", tone="g")
+        ticket("CHOSEN", best, f"Highest PR-AUC ({r['PR-AUC']:.3f}, {r['PR-AUC'] / base:.2f}× no-skill), but only just ahead of the next two models", tone="g")
     with c[1]:
         lr = test.loc["Logistic Regression"]
         ticket("VS LINEAR BASELINE", f"{lr['PR-AUC']:.3f} → {r['PR-AUC']:.3f}", "PR-AUC of logistic regression vs the final model")
     with c[2]:
-        gap = models["ROC-AUC"].max() - models["ROC-AUC"].min()
+        gap = models["ROC-AUC"].round(3).max() - models["ROC-AUC"].round(3).min()
         ticket("SPREAD", f"{gap:.3f} ROC-AUC", "between the best and worst model: features and framing matter more than the algorithm")
     st.write("")
     metric = st.radio("Compare by", ["PR-AUC", "ROC-AUC", "F1", "Balanced Acc.", "Brier"], horizontal=True)
@@ -62,11 +62,33 @@ if view == "Model comparison":
         st.markdown("**Honest vs naive testing** (final model)")
         st.dataframe(split.style.format("{:.3f}"), width="stretch")
         note("A random shuffle puts flights from the same storm day in training and testing, so it overstates the score. The date-based split is realistic.")
+    pb = pd.read_csv(Path(__file__).resolve().parents[2] / "models" / "paired_bootstrap.csv")
+    section("?", f"Is {best} really better?")
+    pr = pb[pb.metric == "PR-AUC"].set_index("comparison")
+    sig = [c_.split(" − ")[1] for c_, rr in pr.iterrows() if rr.ci_low > 0]
+    ns = [c_.split(" − ")[1] for c_, rr in pr.iterrows() if rr.ci_low <= 0]
+    callout(f"The separate confidence intervals above overlap, so we tested the <b>difference</b> directly: a paired bootstrap that resamples "
+            f"whole test days and scores both models on the same days. On PR-AUC, {best} is clearly better than <b>{', '.join(sig) or 'none'}</b>, "
+            f"but its lead over <b>{' and '.join(ns)}</b> is small and the interval includes zero, so it <b>could be noise</b>. "
+            f"It is chosen because it is never worse and has the best-calibrated probabilities, not because it wins decisively.", label="HONEST VERDICT")
+    show = pb.assign(**{"95% CI of difference": pb.apply(lambda x: f"[{x.ci_low:+.3f}, {x.ci_high:+.3f}]", axis=1),
+                        "resamples where it wins": pb.share_of_resamples_LightGBM_better.map("{:.0%}".format),
+                        "verdict": pb.ci_low.map(lambda v: "better" if v > 0 else "not significant")})
+    st.dataframe(show[["comparison", "metric", "difference", "95% CI of difference", "resamples where it wins", "verdict"]]
+                 .style.format({"difference": "{:+.3f}"}), width="stretch", hide_index=True)
+    note("1,000 paired resamples of the 61 test days, on the 100,000-flight test sample.")
+    rf = test.loc["Random Forest"]
+    callout(f"Random Forest ranks flights well (ROC-AUC {rf['ROC-AUC']:.3f}) but its <b>probabilities are poorly calibrated</b>: its Brier score "
+            f"({rf['Brier']:.3f}) is worse than always predicting the average rate ({test.loc['Baseline (prior)', 'Brier']:.3f}). The search picked "
+            f"<code>class_weight='balanced_subsample'</code>, which pushes its probabilities towards 50 %; that is why its alarm threshold is "
+            f"{rf['Threshold']:.2f} while the others sit near 0.22–0.25. Its ranking is unaffected, but its raw percentages should not be read "
+            f"as real chances without calibration (e.g. isotonic regression on the validation month).", label="CAVEAT")
     with st.expander(f"Why {best}?", icon=":material/help:"):
         st.markdown(f"""
 - **PR-AUC** is the main metric because late flights are the minority ({preds[TARGET].mean():.0%} of test flights). {best} is highest ({r['PR-AUC']:.3f}).
 - It also has the best **ROC-AUC** ({r['ROC-AUC']:.3f}) and the most trustworthy probabilities (Brier {r['Brier']:.3f} vs {test.loc['Baseline (prior)', 'Brier']:.3f} for the baseline).
-- The bootstrap intervals of the leading models overlap, so the lead is consistent but small.
+- The paired bootstrap shows the lead over Logistic Regression and Random Forest on PR-AUC is **not statistically significant**; a simpler model would perform almost as well.
+- Random Forest is close on ranking but its probabilities are miscalibrated (Brier worse than the baseline), and the app shows probabilities to users.
 """)
 
 elif view == "Curves":

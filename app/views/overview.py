@@ -46,27 +46,29 @@ with left:
     st.markdown(f"<p style='font-size:1.08rem;color:#4A4A4F;max-width:30rem'>A model trained on <b>{F['n_flights'] / 1e6:.1f} million</b> U.S. "
                 f"domestic flights estimates, before departure, the chance that a flight lands <b>15 minutes or more late</b>. "
                 f"It warns about <b>{r['TPR (Recall)']:.0%}</b> of late flights in advance.</p>", unsafe_allow_html=True)
-    a, b = st.columns(2)
-    a.page_link("views/checker.py", label="Check my flight", icon=":material/search:", use_container_width=True)
-    b.page_link("views/dashboard.py", label="See delay patterns", icon=":material/bar_chart:", use_container_width=True)
+    with st.container(key="hero_cta"):
+        a, b = st.columns(2)
+        a.page_link("views/checker.py", label="Check my flight", icon=":material/search:", use_container_width=True)
+        b.page_link("views/dashboard.py", label="See delay patterns", icon=":material/bar_chart:", use_container_width=True)
 with right:
     dep = departures(tomorrow)
     rows = ""
     for _, d in dep.iterrows():
         col = risk_colour(d.risk, thr)
-        status = "DELAY RISK" if d.risk >= thr else "ON TIME"
+        status = "DELAY RISK" if d.risk >= thr else "LOW RISK"
         flaps = "".join(f'<span class="flap">{ch}</span>' for ch in d["to"])
         rows += (f"<tr><td class='y'>{d.time}</td><td>{d.carrier}</td><td>{d['from']}</td><td>{flaps}</td>"
                  f"<td><span class='status' style='background:{col};color:#111'>{status}</span></td><td class='y'>{d.risk:.0%}</td></tr>")
     st.markdown(f"""<div class="board"><div class="head"><span>✈ DEPARTURES · {tomorrow:%a %d %b %Y}</span><span>PREDICTED</span></div>
 <table><tr><th>TIME</th><th>AIRLINE</th><th>FROM</th><th>TO</th><th>STATUS</th><th>RISK</th></tr>{rows}</table></div>""",
                 unsafe_allow_html=True)
-    st.caption("Typical flights on busy routes, scored live by the model for tomorrow, assuming a normal day before. "
-               "Risk = chance of landing 15+ minutes late.")
+    st.caption(f"Typical flights on busy routes, scored live by the model for tomorrow, assuming a normal day before. "
+               f"Risk = chance of landing 15+ minutes late; DELAY RISK = above the model's alarm level ({thr:.0%}). "
+               "These are estimates, not real flight statuses.")
 
 st.write("")
 strip([("Flights analysed", f"{F['n_flights'] / 1e6:.2f}M", f"{F['n_raw']:,} records, 12 monthly files"),
-       ("Land 15+ min late", f"{df[TARGET].mean():.1%}", "about one flight in four or five"),
+       ("Land 15+ min late", f"{df[TARGET].mean():.1%}", "about one flight in five"),
        ("Ranking quality", f"{r['ROC-AUC']:.2f}", "ROC-AUC on unseen months (0.5 = guessing)"),
        ("Alarms that are right", f"{r['Precision']:.0%}", f"vs {test.loc['Baseline (prior)', 'PR-AUC']:.0%} if random")])
 
@@ -76,17 +78,17 @@ items = [("CHECK", "Check a flight", "Enter airline, route, date and time. Get t
          ("EXPLORE", "Delay patterns", "When, where and with which airlines flights run late, with a takeaway under every chart.", "views/dashboard.py"),
          ("EVALUATE", "How good is the model?", "Four models compared on flights they never saw: curves, thresholds, weak spots.", "views/performance.py"),
          ("BUILD", "Train your own", "Pick the inputs and an algorithm, train it live and compare your runs.", "views/lab.py")]
-for col, (tag, h, t, link) in zip(c, items):
-    with col:
+for i, (col, (tag, h, t, link)) in enumerate(zip(c, items)):
+    with col, st.container(key=f"card_{i}", height="stretch"):
         ticket(tag, h, t)
-        st.page_link(link, label="Go", icon=":material/arrow_forward:")
+        st.page_link(link, label={"CHECK": "Open checker", "EXPLORE": "Open patterns", "EVALUATE": "Open evaluation", "BUILD": "Open lab"}[tag], icon=":material/arrow_forward:")
 
 section("02", "How the model was built")
 c = st.columns(4)
 steps = [("DATA", "Collect", f"Twelve monthly files from the U.S. Bureau of Transportation Statistics ({F['period']}), joined with an airport database."),
          ("PREPARE", "Clean & enrich", "Fixed errors and a mismatched airport code, set cancelled flights aside, added time of day, holidays, airport busyness and yesterday's disruption."),
          ("TRAIN", "Four models", "Logistic Regression, Decision Tree, Random Forest and LightGBM, each tuned on a separate validation month."),
-         ("TEST", "Honest grade", f"Graded once on the newest {F['test_rows']:,} flights ({F['test_from']} – {F['test_to']}). Winner: {best}.")]
+         ("TEST", "Honest grade", f"Graded once on the newest {F['test_rows']:,} flights ({F['test_from']} – {F['test_to']}). Chosen: {best}, narrowly ahead.")]
 for col, (tag, h, t) in zip(c, steps):
     with col:
         ticket(tag, h, t)

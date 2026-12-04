@@ -58,6 +58,16 @@ header[data-testid="stHeader"] a[aria-current="page"], header[data-testid="stHea
 .strip .d {{font-size:.76rem; color:#C9C5BD;}}
 
 /* ticket card */
+.st-key-hero_cta [data-testid="stPageLink"] a {{background:{C['board']}; border-radius:6px; padding:.55rem .9rem; justify-content:center;}}
+.st-key-hero_cta [data-testid="stPageLink"] a p, .st-key-hero_cta [data-testid="stPageLink"] a span {{color:{C['yellow']} !important; font-weight:600;}}
+.st-key-hero_cta [data-testid="stHorizontalBlock"] > div:nth-child(2) [data-testid="stPageLink"] a {{background:white; border:1.5px solid {C['board']};}}
+.st-key-hero_cta [data-testid="stHorizontalBlock"] > div:nth-child(2) [data-testid="stPageLink"] a p,
+.st-key-hero_cta [data-testid="stHorizontalBlock"] > div:nth-child(2) [data-testid="stPageLink"] a span {{color:{C['board']} !important;}}
+[class*="st-key-card_"] {{background:white; border-radius:6px; border-top:3px solid {C['yellow']}; box-shadow:0 1px 2px rgba(0,0,0,.06);
+  padding-bottom:.6rem; display:flex; flex-direction:column; justify-content:space-between; height:100%;}}
+[class*="st-key-card_"] .ticket {{box-shadow:none; border-top:none; background:transparent;}}
+[class*="st-key-card_"] [data-testid="stPageLink"] {{padding:0 1.1rem;}}
+[class*="st-key-card_"] [data-testid="stPageLink"] a p {{font-weight:600;}}
 .ticket {{background:white; border-radius: 6px; padding: 1rem 1.1rem; border-top: 3px solid {C['yellow']};
           box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.04); height:100%;}}
 .ticket .tag {{display:inline-block; font-size:.68rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; padding:.12rem .5rem;
