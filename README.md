@@ -13,7 +13,7 @@ arrives **≥ 15 minutes late** (the U.S. DOT definition, `ARR_DEL15`).
 | **Validation** | Temporal split: train Jan 2025 – Jun 2026 · validate Jul 2026 · test Aug–Sep 2026 (newest data) |
 | **Final model** | LightGBM: test ROC-AUC 0.712, PR-AUC 0.434 (no-skill PR-AUC = 0.249) |
 | **App** | Multi-page Streamlit dashboard: exploration, preprocessing, live training, prediction, evaluation |
-| **Tests** | 24 pytest tests (cleaning, leakage checks, models, saved artefacts, every app page), run by GitHub Actions |
+| **Tests** | 23 pytest tests (cleaning, leakage checks, models, saved artefacts, every app page), run by GitHub Actions |
 | **Live demo** | https://flight-delay-cw1.streamlit.app |
 
 ## Results (held-out test set: 1,157,797 flights, Aug–Sep 2026)
@@ -33,9 +33,10 @@ Thresholds were chosen on the validation month to maximise F1. A random 80/20 sp
 ```
 ├── app/                      # Streamlit multi-page application
 │   ├── Home.py               #   entry point + navigation
-│   ├── ui.py                 #   shared look: colours, CSS, explanation blocks, glossary
+│   ├── ui.py                 #   design system: palette, CSS, cards, glossary
+│   ├── static/               #   logo
 │   ├── utils.py              #   cached loaders + feature builder for inference
-│   └── views/                #   overview · explore · prep · lab · results · checker · about
+│   └── views/                #   overview · dashboard · checker · performance · lab · method
 ├── data/
 │   ├── raw/                  # 12 BTS monthly files, Flights_YYYY_MM.csv.gz
 │   ├── external/airports.csv # OurAirports metadata
@@ -97,17 +98,17 @@ docker run --rm -v "$PWD":/app flight-delay \
 3. Deploy. The app needs only `data/processed/` and `models/`, not the raw CSVs.
 
 ## App pages
-The app is written for non-experts: every page opens with an "In plain words" box, every chart has an automatically computed takeaway, and a glossary sits in the sidebar.
+A clean, non-technical interface: grouped navigation with icons, a plain-language intro on every page, insight cards and an
+automatically computed takeaway under each chart. Inputs are mirrored in the page address, so any view can be shared.
 
 | Section | Page | Content |
 |---|---|---|
-| Start | 🏠 Overview | The question, how the project works in 4 steps, headline findings |
-| Understand the data | 🔎 Explore the data | Filters, then *When? / Which airline? / Where? / How late? / What goes together? / Numbers & raw data* tabs |
-| | 🧹 How the data was prepared | The 6 preparation steps (clean, missing values, outliers, new features, encode & scale, split), each with an interactive demo |
-| Build & evaluate | 🧪 Model lab | Pick an algorithm and preset (Quick / Balanced / Tuned / Custom), train live, compare runs on a leaderboard |
-| | 🏆 Results & model comparison | Final model in plain words, all models side by side, confidence intervals, curves, threshold explorer, importance, per-segment performance |
-| Use it | 🛫 Delay checker | Ticket-style input with full airport names. Yesterday's disruption is looked up automatically. Risk verdict, **SHAP explanation of why**, best departure time, batch CSV scoring |
-| More | 📘 About | Data sources, method, limitations, ethics, glossary |
+| — | Overview | The question, headline numbers, a map of the 60 busiest routes coloured by delay rate, how the model was built |
+| Explore | Delay dashboard | Filters (airline, airport, months, departure hour), KPI row, insight cards, tabs for seasons, hours, airlines & airports, day-by-day, correlations and raw data |
+| Explore | Delay checker | Live estimate (no button) in a boarding-pass card: risk %, risk level, comparison with the route's history; "What would change the risk?" cards; SHAP explanation; best departure time; batch CSV scoring |
+| Model | Model performance | Test KPIs, model comparison with confidence intervals, ROC/PR curves, alarm-threshold explorer, per-segment performance, permutation importance |
+| Model | Model lab | Choose feature groups and training size, pick an algorithm and its settings (or the notebook's tuned ones), train live, compare runs |
+| Model | Data & method | Sources, the six preparation steps with interactive demos, limitations, ethics and a glossary |
 
 ## Data sources and licences
 * **U.S. Bureau of Transportation Statistics**, *Reporting Carrier On-Time Performance (1987–present)*, TranStats:

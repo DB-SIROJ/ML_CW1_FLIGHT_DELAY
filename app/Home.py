@@ -1,28 +1,28 @@
-"""Entry point: defines the navigation and the shared look. Run with `streamlit run app/Home.py`."""
+"""Entry point: navigation and the shared look. Run with `streamlit run app/Home.py`."""
+from pathlib import Path
+
 import streamlit as st
 
 st.set_page_config(page_title="Flight Delay Lab", page_icon="✈️", layout="wide")
 
-from ui import brand_sidebar, footer, glossary_sidebar, inject_css  # noqa: E402
+from ui import footer, inject_css, sidebar_info  # noqa: E402
+from utils import load_metadata  # noqa: E402
 
 pages = {
-    "Start": [st.Page("views/home.py", title="Overview", icon="🏠", default=True)],
-    "Understand the data": [
-        st.Page("views/explore.py", title="Explore the data", icon="🔎"),
-        st.Page("views/prep.py", title="How the data was prepared", icon="🧹"),
+    "": [st.Page("views/overview.py", title="Overview", icon=":material/home:", default=True)],
+    "Explore": [
+        st.Page("views/dashboard.py", title="Delay dashboard", icon=":material/monitoring:"),
+        st.Page("views/checker.py", title="Delay checker", icon=":material/flight_takeoff:"),
     ],
-    "Build & evaluate": [
-        st.Page("views/lab.py", title="Model lab", icon="🧪"),
-        st.Page("views/results.py", title="Results & model comparison", icon="🏆"),
+    "Model": [
+        st.Page("views/performance.py", title="Model performance", icon=":material/query_stats:"),
+        st.Page("views/lab.py", title="Model lab", icon=":material/science:"),
+        st.Page("views/method.py", title="Data & method", icon=":material/description:"),
     ],
-    "Use it": [st.Page("views/checker.py", title="Delay checker", icon="🛫")],
-    "More": [st.Page("views/about.py", title="About, limitations & ethics", icon="📘")],
 }
-nav = st.navigation(pages)
 inject_css()
-brand_sidebar()
-glossary_sidebar()
-st.sidebar.caption("Data: U.S. Bureau of Transportation Statistics, 12 months (2025–2026) · "
-                   "[Source code](https://github.com/DB-SIROJ/ML_CW1_FLIGHT_DELAY)")
+st.logo(str(Path(__file__).parent / "static" / "logo.png"), size="large", icon_image=str(Path(__file__).parent / "static" / "icon.png"))
+nav = st.navigation(pages)
+sidebar_info(load_metadata()["final_model"])
 nav.run()
 footer()

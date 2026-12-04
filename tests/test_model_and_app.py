@@ -69,7 +69,7 @@ def test_saved_model_reproduces_reported_test_auc():
 
 
 # views/home.py uses st.page_link, so it is exercised through the router (Home.py) instead of directly
-APP_PAGES = [ROOT / "app" / "Home.py"] + sorted(p for p in (ROOT / "app" / "views").glob("*.py") if p.stem != "home")
+APP_PAGES = [ROOT / "app" / "Home.py"] + sorted(p for p in (ROOT / "app" / "views").glob("*.py") if p.stem != "overview")
 
 
 @pytest.mark.parametrize("page", APP_PAGES, ids=lambda p: p.stem)
@@ -78,9 +78,7 @@ def test_streamlit_page_runs_without_errors(page):
     at = AppTest.from_file(str(page), default_timeout=180).run()
     assert not at.exception, [e.value for e in at.exception]
     if page.stem == "checker":
-        at.button[0].click().run()
-        assert not at.exception
-        assert any("risk:" in m.value for m in at.markdown)
+        assert any("Chance of arriving 15+ min late" in m.value for m in at.markdown)
     if page.stem == "lab":
         at.button[0].click().run(timeout=300)
         assert not at.exception and any("ROC-AUC" in m.label for m in at.metric)
