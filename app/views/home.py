@@ -5,22 +5,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import streamlit as st  # noqa: E402
 
 from ui import card, hero, plain, takeaway  # noqa: E402
-from utils import TARGET, load_metadata, load_metric_tables, load_sample  # noqa: E402
+from utils import TARGET, facts, load_metadata, load_metric_tables, load_sample  # noqa: E402
 
 df = load_sample()
 meta = load_metadata()
 test, *_ = load_metric_tables()
 best = meta["final_model"]
+F = facts()
 
 hero("Will my flight be late?",
-     "A machine-learning study of 1.6 million U.S. domestic flights (January to March 2025) that estimates, "
-     "before take-off, the chance that a flight arrives at least 15 minutes late.",
+     f"A machine-learning study of {F['n_flights'] / 1e6:.1f} million U.S. domestic flights covering every month of the year "
+     f"({F['period']}) that estimates, before take-off, the chance that a flight arrives at least 15 minutes late.",
      tag="MACHINE LEARNING & DATA ANALYTICS · COURSEWORK 1")
 
 k1, k2, k3, k4 = st.columns(4)
-k1.metric("Flights studied", "1.6 million", help="1,611,045 flights that actually operated, after cleaning")
+k1.metric("Flights studied", f"{F['n_flights'] / 1e6:.1f} million", help=f"{F['n_flights']:,} flights that actually operated, after cleaning")
 k2.metric("Arrive 15+ min late", f"{df[TARGET].mean():.0%}", help="Roughly 1 flight in 5")
-k3.metric("Airlines · airports", "14 · 333")
+k3.metric("Airlines · airports", f"{df.OP_UNIQUE_CARRIER.nunique()} · {F['n_airports']}")
 k4.metric("Best model", best, help=f"Test ROC-AUC {test.loc[best, 'ROC-AUC']:.2f}, PR-AUC {test.loc[best, 'PR-AUC']:.2f}")
 
 plain(
@@ -35,10 +36,10 @@ plain(
 st.subheader("How it works")
 cols = st.columns(4)
 steps = [
-    ("📥", "1 · Collect", "Three monthly files from the U.S. Bureau of Transportation Statistics, joined with an airport database."),
+    ("📥", "1 · Collect", "Twelve monthly files (one for each calendar month) from the U.S. Bureau of Transportation Statistics, joined with an airport database."),
     ("🧹", "2 · Clean & enrich", "Remove duplicates, fix a mismatched airport code, then add useful information: time of day, airport busyness, yesterday's disruption."),
-    ("🧠", "3 · Learn", "Train and tune Logistic Regression, a Decision Tree, a Random Forest and LightGBM on January–February flights."),
-    ("🎯", "4 · Test & use", "Grade every model on 15–31 March flights it has never seen, then use the best one in the Delay checker."),
+    ("🧠", "3 · Learn", f"Train and tune Logistic Regression, a Decision Tree, a Random Forest and LightGBM on {F['train_rows'] / 1e6:.1f} million flights ({F['train_from']} – {F['train_to']})."),
+    ("🎯", "4 · Test & use", f"Grade every model on the newest {F['test_rows'] / 1e6:.1f} million flights ({F['test_from']} – {F['test_to']}), which it has never seen, then use the best one in the Delay checker."),
 ]
 for c, (i, t, x) in zip(cols, steps):
     with c:

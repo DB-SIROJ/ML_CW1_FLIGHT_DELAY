@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pandas as pd  # noqa: E402
 import plotly.express as px  # noqa: E402
 import streamlit as st  # noqa: E402
 
@@ -16,12 +17,13 @@ plain("Each row is one flight. The thing we want to predict is whether it arrive
 df = load_sample()
 with st.expander("🎛️ Filter the data", expanded=False):
     f1, f2, f3 = st.columns(3)
-    months = f1.multiselect("Month", [1, 2, 3], default=[1, 2, 3],
-                            format_func=lambda m: {1: "January", 2: "February", 3: "March"}[m])
+    files = sorted(df.SOURCE_FILE.unique())
+    label = lambda s_: pd.Timestamp(s_.replace("_", "-") + "-01").strftime("%b %Y")
+    months = f1.multiselect("Month", files, default=files, format_func=label)
     carriers = f2.multiselect("Airline", sorted(df.CARRIER_NAME.unique()), placeholder="All airlines")
     origins = f3.multiselect("Departure airport", df.ORIGIN.value_counts().index.tolist(),
                              format_func=airport_label, placeholder="All airports")
-f = df[df.MONTH.isin(months)]
+f = df[df.SOURCE_FILE.isin(months)]
 if carriers:
     f = f[f.CARRIER_NAME.isin(carriers)]
 if origins:
@@ -38,7 +40,26 @@ k[1].metric("Late (15+ min)", f"{f[TARGET].mean():.1%}", f"{diff:+.1f} pts vs al
 k[2].metric("Typical arrival", f"{f.ARR_DELAY.median():+.0f} min", help="Median: half of flights arrive earlier than this")
 k[3].metric("Average distance", f"{f.DISTANCE.mean():,.0f} miles")
 
-t1, t2, t3, t4, t5, t6 = st.tabs(["⏰ When?", "✈️ Which airline?", "📍 Where?", "📏 How late?", "🔗 What goes together?", "🧾 Numbers & raw data"])
+t0, t1, t2, t3, t4, t5, t6 = st.tabs(["📅 Which season?", "⏰ What time?", "✈️ Which airline?", "📍 Where?", "📏 How late?",
+                                     "🔗 What goes together?", "🧾 Numbers & raw data"])
+
+with t0:
+    mo = f.groupby("MONTH")[TARGET].agg(rate="mean", flights="size").reset_index()
+    mo["month"] = pd.to_datetime(mo.MONTH.astype(int).astype(str), format="%m").dt.strftime("%b")
+    fig = px.bar(mo, x="month", y="rate", color="rate", color_continuous_scale=["#CFE0F7", C["amber"], C["red"]],
+                 hover_data={"flights": ":,"}, labels={"rate": "Share late", "month": ""},
+                 title="Share of flights arriving late, by calendar month")
+    st.plotly_chart(fig.update_layout(coloraxis_showscale=False, yaxis_tickformat=".0%"), width="stretch")
+    if len(mo) > 2:
+        hi, lo = mo.loc[mo.rate.idxmax()], mo.loc[mo.rate.idxmin()]
+        takeaway(f"The worst month is **{hi.month}** ({hi.rate:.0%} of flights late) and the best is **{lo.month}** ({lo.rate:.0%}). "
+                 "Summer thunderstorms and peak holiday travel push delays up. Quiet shoulder months are the most reliable.")
+    hol = f.assign(window=pd.cut(f.DAYS_TO_HOLIDAY, [-1, 1, 3, 7, 14], labels=["0–1 days", "2–3 days", "4–7 days", "8+ days"]))
+    hh = hol.groupby("window", observed=True)[TARGET].mean().reset_index()
+    st.plotly_chart(px.bar(hh, x="window", y=TARGET, labels={"window": "Distance to the nearest U.S. public holiday", TARGET: "Share late"},
+                           title="Around public holidays").update_layout(yaxis_tickformat=".0%"), width="stretch")
+    st.caption("Each calendar month appears once in the data (Jan–Mar 2025, Oct–Dec 2025, Apr–Sep 2026), so month-to-month "
+               "differences also contain that year's particular weather.")
 
 with t1:
     h = f.groupby("DEP_HOUR")[TARGET].agg(rate="mean", flights="size").reset_index()

@@ -9,7 +9,7 @@ import streamlit as st  # noqa: E402
 from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler  # noqa: E402
 
 from ui import C, plain, step, takeaway  # noqa: E402
-from utils import HIGH_CARD_CATEGORICAL, LOW_CARD_CATEGORICAL, TARGET, load_metadata, load_sample  # noqa: E402
+from utils import HIGH_CARD_CATEGORICAL, LOW_CARD_CATEGORICAL, TARGET, facts, load_metadata, load_sample  # noqa: E402
 
 st.title("🧹 How the data was prepared")
 plain("Raw data is never ready for a model. Below are the six preparation steps in the order they were applied, "
@@ -17,6 +17,7 @@ plain("Raw data is never ready for a model. Below are the six preparation steps 
 df = load_sample()
 meta = load_metadata()
 log = meta["clean_log"]
+F = facts()
 
 tabs = st.tabs(["1 · Clean", "2 · Missing values", "3 · Outliers", "4 · New features", "5 · Encode & scale", "6 · Split"])
 
@@ -34,21 +35,21 @@ with tabs[0]:
 - "Late" flag disagreeing with the delay minutes → {log['target_inconsistencies_corrected']} found
 
 **A real problem found when joining the two sources:** Palm Beach airport (PBI) has been renamed in the airport
-database, so **18,463 flights** would have lost their airport information. It was matched through its
+database, so tens of thousands of flights would have lost their airport information. It was matched through its
 international code (KPBI) instead.
 """)
     with b:
         funnel = pd.DataFrame({"stage": ["Raw records", "After cleaning", "Operated (not cancelled/diverted)"],
-                               "rows": [log["rows_in"], log["rows_out"], log["rows_out"] - 34_455]})
+                               "rows": [log["rows_in"], log["rows_out"], F["n_flights"]]})
         st.plotly_chart(px.funnel(funnel, x="rows", y="stage", title="Rows at each stage"), width="stretch")
 
 with tabs[1]:
     step(2, "Deal with missing values")
-    st.markdown("""
+    st.markdown(f"""
 | Where values are missing | Why | What we did |
 |---|---|---|
-| Arrival delay of **34,455 cancelled or diverted** flights | These flights never arrived, so "arrival delay" does not exist | Left them out: predicting cancellations is a different question |
-| "Yesterday's disruption" on **1 January** (and an airport's first day) | No earlier day in the data | Filled with the **median** inside the model pipeline |
+| Arrival delay of **{F['n_excluded']:,} cancelled or diverted** flights | These flights never arrived, so "arrival delay" does not exist | Left them out: predicting cancellations is a different question |
+| "Yesterday's disruption" on the **first day of each monthly block** (and an airport's first day) | No earlier day in the data | Filled with the **median** inside the model pipeline |
 """)
     col = "ORIGIN_PREV_DAY_RATE"
     choice = st.radio("Try a different way of filling the gaps:", ["Median (used)", "Mean", "Zero"], horizontal=True)
@@ -83,7 +84,7 @@ with tabs[3]:
     st.markdown("The raw file has only 11 columns. These new features were built from it. **All of them are known before the flight departs.**")
     feats = pd.DataFrame([
         ("⏰", "Time of day (circular)", "Hour turned into sine/cosine so that 23:00 sits next to 00:00", "Delays build up during the day"),
-        ("📅", "Day of week, weekend flag", "From the date", "Weekly travel patterns"),
+        ("📅", "Day of week, weekend flag, days to the nearest public holiday", "From the date and the U.S. holiday calendar", "Weekly travel patterns and holiday peaks"),
         ("🛣️", "Distance (log), scheduled duration, overnight flag", "From the timetable", "Long flights can make up time in the air"),
         ("🚦", "Airport busyness", "Number of flights scheduled at the airport in the same hour and day", "Busy hours mean queues for runways"),
         ("🗺️", "Airport location, altitude, size, state", "Joined from the OurAirports database", "Northern airports get snow in winter"),
@@ -93,7 +94,8 @@ with tabs[3]:
     st.dataframe(feats, width="stretch", hide_index=True)
     st.warning("**Deliberately NOT used:** the actual delay minutes and the cancellation/diversion flags. These are outcomes, and "
                "using them would be *data leakage*. Also excluded: **day of month**, because the model would memorise which days "
-               "had storms in Jan–Feb, and **days to the nearest holiday**, because it has the same value for every March flight.")
+               "had storms, and **month**, because August and September appear only in the test period, so the model would have to guess "
+               "for months it never saw. Seasonality is captured by the holiday feature, yesterday's disruption and airport location instead.")
     h = df.groupby("DEP_HOUR")[["DEP_HOUR_SIN", "DEP_HOUR_COS"]].first().reset_index()
     st.plotly_chart(px.scatter(h, x="DEP_HOUR_SIN", y="DEP_HOUR_COS", text="DEP_HOUR", title="Why sine/cosine? The 24 hours form a circle")
                     .update_traces(textposition="top center").update_layout(height=420, xaxis_scaleanchor="y"), width="stretch")
@@ -126,7 +128,7 @@ with tabs[5]:
     split = pd.DataFrame(meta["split"]).T
     st.dataframe(split, width="stretch")
     d = df.groupby("FL_DATE")[TARGET].mean().reset_index()
-    d["set"] = np.where(d.FL_DATE < "2025-03-01", "Training (learn)", np.where(d.FL_DATE < "2025-03-15", "Validation (tune)", "Test (final grade)"))
+    d["set"] = np.where(d.FL_DATE < F["train_end"], "Training (learn)", np.where(d.FL_DATE < F["val_end"], "Validation (tune)", "Test (final grade)"))
     st.plotly_chart(px.bar(d, x="FL_DATE", y=TARGET, color="set", labels={TARGET: "share late", "FL_DATE": ""},
                            color_discrete_map={"Training (learn)": C["blue"], "Validation (tune)": C["amber"], "Test (final grade)": C["red"]},
                            title="Which days were used for what").update_layout(yaxis_tickformat=".0%"), width="stretch")

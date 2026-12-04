@@ -87,7 +87,29 @@ def load_prev_rates() -> pd.DataFrame:
     return d
 
 
-PREV_DATE_MIN, PREV_DATE_MAX = pd.Timestamp("2025-01-02"), pd.Timestamp("2025-04-01")
+@st.cache_data
+def covered_dates() -> set:
+    """Dates for which real previous-day conditions exist in the data."""
+    d = load_prev_rates()
+    return set(d.loc[d.LEVEL == "national", "FL_DATE"])
+
+
+@st.cache_data
+def facts() -> dict:
+    """Headline numbers used in page texts (all read from the notebook's saved metadata)."""
+    m = load_metadata()
+    sp = m["split"]
+    fmt = lambda d: pd.Timestamp(d).strftime("%d %b %Y").lstrip("0")
+    return {
+        "n_flights": int(m["rows_operated"]), "n_raw": int(m["rows_raw"]), "n_airports": int(m["n_airports"]),
+        "n_excluded": int(m["cancelled_or_diverted"]), "months": m["data_months"],
+        "train_rows": int(sp["train"]["rows"]), "val_rows": int(sp["validation"]["rows"]), "test_rows": int(sp["test"]["rows"]),
+        "train_from": fmt(sp["train"]["from"]), "train_to": fmt(sp["train"]["to"]),
+        "val_from": fmt(sp["validation"]["from"]), "val_to": fmt(sp["validation"]["to"]),
+        "test_from": fmt(sp["test"]["from"]), "test_to": fmt(sp["test"]["to"]),
+        "train_end": pd.Timestamp(sp["validation"]["from"]), "val_end": pd.Timestamp(sp["test"]["from"]),
+        "period": "Jan–Mar 2025, Oct–Dec 2025 and Apr–Sep 2026",
+    }
 
 
 def prev_day_rates(origin: str, dest: str, carrier: str, date) -> tuple[dict, bool]:
@@ -99,7 +121,7 @@ def prev_day_rates(origin: str, dest: str, carrier: str, date) -> tuple[dict, bo
     date = pd.Timestamp(date)
     keys = {"origin": ("airport_origin", origin), "dest": ("airport_dest", dest),
             "carrier": ("carrier", carrier), "national": ("national", "ALL")}
-    out, actual = {}, PREV_DATE_MIN <= date <= PREV_DATE_MAX
+    out, actual = {}, date in covered_dates()
     for name, (lvl, key) in keys.items():
         s = d[(d.LEVEL == lvl) & (d.KEY == key)]
         typical = float(s.RATE.median()) if len(s) else float(d.loc[d.LEVEL == lvl, "RATE"].median())
@@ -147,6 +169,14 @@ def airport_label(code: str) -> str:
     return code
 
 
+def days_to_holiday(date) -> int:
+    """Days to the nearest U.S. public holiday, capped at 14 (same definition as in training)."""
+    import holidays
+    d = pd.Timestamp(date)
+    hol = pd.to_datetime(list(holidays.US(years=[d.year - 1, d.year, d.year + 1]).keys()))
+    return int(min(abs((hol - d).days).min(), 14))
+
+
 def haversine_miles(lat1, lon1, lat2, lon2):
     lat1, lon1, lat2, lon2 = map(np.radians, [lat1, lon1, lat2, lon2])
     a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2
@@ -183,7 +213,7 @@ def build_feature_row(carrier, origin, dest, date, dep_hhmm, arr_hhmm,
     row = {
         "DEP_HOUR_SIN": np.sin(2 * np.pi * dep_h / 24), "DEP_HOUR_COS": np.cos(2 * np.pi * dep_h / 24),
         "ARR_HOUR_SIN": np.sin(2 * np.pi * arr_h / 24), "ARR_HOUR_COS": np.cos(2 * np.pi * arr_h / 24),
-        "DAY_OF_WEEK": dow, "IS_WEEKEND": int(dow >= 5),
+        "DAY_OF_WEEK": dow, "IS_WEEKEND": int(dow >= 5), "DAYS_TO_HOLIDAY": days_to_holiday(date),
         "LOG_DISTANCE": np.log1p(distance),
         "SCHED_DURATION": dur + 1440 if dur < 0 else dur, "OVERNIGHT": int(dur < 0),
         "LOG_ORIGIN_HOURLY_DEPS": np.log1p(ohd), "LOG_DEST_HOURLY_ARRS": np.log1p(dha),

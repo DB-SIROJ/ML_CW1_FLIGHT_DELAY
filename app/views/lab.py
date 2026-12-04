@@ -12,11 +12,12 @@ from sklearn.pipeline import Pipeline  # noqa: E402
 from src.features import LAG_FEATURES  # noqa: E402
 from src.modeling import best_f1_threshold, evaluate, make_estimator, make_preprocessor  # noqa: E402
 from ui import MODEL_COLORS, plain, takeaway  # noqa: E402
-from utils import HIGH_CARD_CATEGORICAL, LOW_CARD_CATEGORICAL, NUMERIC_FEATURES, TARGET, load_metadata, load_sample  # noqa: E402
+from utils import HIGH_CARD_CATEGORICAL, LOW_CARD_CATEGORICAL, NUMERIC_FEATURES, TARGET, facts, load_metadata, load_sample  # noqa: E402
 
 st.title("🧪 Model lab")
+F = facts()
 plain("Here you can <b>train a model yourself</b>, live, on a sample of the data. Pick an algorithm, choose how much effort "
-      "to spend, press <b>Train</b>, and see how well it predicts flights from <b>15–31 March</b>, which it has never seen. "
+      f"to spend, press <b>Train</b>, and see how well it predicts the newest flights (<b>{F['test_from']} – {F['test_to']}</b>), which it has never seen. "
       "Every run is added to the leaderboard at the bottom so you can compare.")
 df = load_sample()
 meta = load_metadata()
@@ -28,7 +29,7 @@ ALGOS = {
     "LightGBM": ("⚡", "Builds trees one after another, each fixing the previous ones' mistakes. Usually the strongest on tables."),
 }
 GROUPS = {
-    "⏰ Time & weekday": ["DEP_HOUR_SIN", "DEP_HOUR_COS", "ARR_HOUR_SIN", "ARR_HOUR_COS", "DAY_OF_WEEK", "IS_WEEKEND"],
+    "⏰ Time, weekday & holidays": ["DEP_HOUR_SIN", "DEP_HOUR_COS", "ARR_HOUR_SIN", "ARR_HOUR_COS", "DAY_OF_WEEK", "IS_WEEKEND", "DAYS_TO_HOLIDAY"],
     "🛣️ Route length": ["LOG_DISTANCE", "SCHED_DURATION", "OVERNIGHT"],
     "🚦 Airport busyness": ["LOG_ORIGIN_HOURLY_DEPS", "LOG_DEST_HOURLY_ARRS", "LOG_ORIGIN_DAILY_DEPS", "CARRIER_DAILY_SHARE"],
     "🗺️ Airport location & size": ["ORIGIN_LAT", "ORIGIN_LON", "ORIGIN_ELEV", "DEST_LAT", "DEST_LON", "DEST_ELEV", "ORIGIN_IS_LARGE", "DEST_IS_LARGE"],
@@ -52,7 +53,7 @@ st.subheader("2 · Choose the settings")
 a, b = st.columns([1, 2])
 preset = a.radio("Preset", ["Quick", "Balanced", "Tuned (from the notebook)", "Custom"],
                  captions=["fastest, rough", "good default", "the best settings found by the search", "set every knob yourself"])
-n_train = a.select_slider("Training flights (Jan–Feb sample)", [10_000, 25_000, 50_000, 75_000, 100_000], value=50_000)
+n_train = a.select_slider("Training flights (random sample of the training period)", [10_000, 25_000, 50_000, 100_000, 150_000], value=50_000)
 with b:
     chosen = st.multiselect("Information the model may use", list(GROUPS), default=list(GROUPS))
     use_cats = st.toggle("Also use airline, airports and route", value=True)
@@ -93,9 +94,9 @@ numeric = [f for g in chosen for f in GROUPS[g]]
 low = LOW_CARD_CATEGORICAL if use_cats else ["DEP_TIME_BLOCK"]
 high = HIGH_CARD_CATEGORICAL if use_cats else []
 feats = numeric + low + high
-train = df[df.FL_DATE < "2025-03-01"].sample(n_train, random_state=0)
-val = df[(df.FL_DATE >= "2025-03-01") & (df.FL_DATE < "2025-03-15")]
-test = df[df.FL_DATE >= "2025-03-15"]
+train = df[df.FL_DATE < F["train_end"]].sample(n_train, random_state=0)
+val = df[(df.FL_DATE >= F["train_end"]) & (df.FL_DATE < F["val_end"])]
+test = df[df.FL_DATE >= F["val_end"]]
 
 
 @st.cache_resource(show_spinner=False, max_entries=10)
@@ -151,4 +152,4 @@ if st.session_state.runs:
     if st.button("Clear leaderboard"):
         st.session_state.runs = []
         st.rerun()
-    st.caption("The notebook trained every model on all 1.02 million January–February flights, so its scores (see Results) are a bit higher.")
+    st.caption(f"The notebook trained the final models on up to {F['train_rows'] / 1e6:.1f} million flights, so its scores (see Results) are higher.")

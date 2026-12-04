@@ -9,7 +9,7 @@ import streamlit as st  # noqa: E402
 from sklearn.metrics import confusion_matrix, precision_recall_curve, roc_auc_score, roc_curve  # noqa: E402
 
 from ui import C, MODEL_COLORS, plain, takeaway  # noqa: E402
-from utils import MODEL_NAMES, TARGET, load_metadata, load_metric_tables  # noqa: E402
+from utils import MODEL_NAMES, TARGET, facts, load_metadata, load_metric_tables  # noqa: E402
 
 test, val, ci, split, imp, preds = load_metric_tables()
 meta = load_metadata()
@@ -18,14 +18,16 @@ base = test.loc["Baseline (prior)", "PR-AUC"]
 r = test.loc[best]
 
 st.title("🏆 Results & model comparison")
-plain(f"All four models were tuned on 1–14 March and then graded <b>once</b> on <b>328,360 flights from 15–31 March</b> "
+F = facts()
+plain(f"All four models were tuned on {F['val_from']} – {F['val_to']} and then graded <b>once</b> on <b>{F['test_rows']:,} flights "
+      f"from {F['test_from']} – {F['test_to']}</b> "
       f"that none of them had seen. The winner is <b>{best}</b>. Below, the numbers are explained in everyday terms first, "
       "then in full technical detail.")
 
 st.subheader(f"The final model ({best}) in plain words")
 k = st.columns(4)
 k[0].metric("Late flights it catches", f"{r['TPR (Recall)']:.0%}", help="Recall / true positive rate")
-k[1].metric("On-time flights not flagged", f"{r['TNR (Specificity)']:.0%}", help="Specificity / true negative rate")
+k[1].metric("On-time not flagged", f"{r['TNR (Specificity)']:.0%}", help="Specificity / true negative rate")
 k[2].metric("Alarms that are right", f"{r['Precision']:.0%}", f"vs {base:.0%} if random", help="Precision")
 k[3].metric("Ranking quality (ROC-AUC)", f"{r['ROC-AUC']:.2f}", "0.50 = guessing", delta_color="off")
 takeaway(f"Imagine 100 flights that end up late: the model warns about **{r['TPR (Recall)'] * 100:.0f}** of them in advance. "
@@ -43,13 +45,18 @@ st.plotly_chart(fig.update_layout(showlegend=False, xaxis_title=""), width="stre
 cols = ["TPR (Recall)", "TNR (Specificity)", "ROC-AUC", "PR-AUC", "Precision", "F1", "Balanced Acc.", "Brier", "Threshold"]
 st.dataframe(test[cols].style.format("{:.3f}").highlight_max(subset=cols[2:7], color="#D6F0DF")
              .highlight_min(subset=["Brier"], color="#D6F0DF"), width="stretch")
-with st.expander("Why was LightGBM chosen when Logistic Regression has a slightly higher ROC-AUC?"):
+models_only = test.drop(index="Baseline (prior)")
+best_auc = models_only["ROC-AUC"].idxmax()
+auc_spread = models_only["ROC-AUC"].max() - models_only.drop(index="Decision Tree", errors="ignore")["ROC-AUC"].min()
+with st.expander(f"Why was {best} chosen as the final model?"):
     st.markdown(f"""
-- **PR-AUC** is the main metric because late flights are the minority (22 %). It focuses on how well we find *them*. LightGBM is best ({test.loc['LightGBM', 'PR-AUC']:.3f}).
-- The ROC-AUC values of LightGBM, Random Forest and Logistic Regression differ by **less than 0.004**, and their confidence intervals overlap almost completely. That is a tie.
-- LightGBM's probabilities are **the most trustworthy** (Brier {test.loc['LightGBM', 'Brier']:.3f}, the only model better than the baseline's {test.loc['Baseline (prior)', 'Brier']:.3f}).
-  The others were trained with extra weight on late flights, which inflates their probabilities.
-- It also gives the fewest false alarms (highest precision and specificity).
+- **PR-AUC** is the main metric because late flights are the minority ({preds[TARGET].mean():.0%} of test flights). It measures how well we find *them*.
+  {best} has the highest PR-AUC ({r['PR-AUC']:.3f}).
+- Best ROC-AUC: **{best_auc}** ({models_only.loc[best_auc, 'ROC-AUC']:.3f}). The three strongest models are within {auc_spread:.3f} of each other,
+  and their bootstrap intervals overlap, so ranking quality is close to a tie.
+- {best}'s probabilities are the most trustworthy: its Brier score is {r['Brier']:.3f}, against {test.loc['Baseline (prior)', 'Brier']:.3f} for the baseline
+  (lowest of all models: {models_only['Brier'].idxmin()}). Models trained with extra weight on late flights inflate their probabilities.
+- Because the app shows probabilities to people, calibration and PR-AUC decided the choice.
 """)
 a, b = st.columns(2)
 a.markdown("**95 % confidence intervals** (bootstrap, resampling whole days)")
@@ -97,7 +104,7 @@ with x2:
     st.caption("An airline would choose the threshold based on cost: is a missed delay or an unnecessary spare crew more expensive?")
 
 st.subheader("What does the final model rely on?")
-labels = {"DEP_HOUR_SIN": "Departure hour", "NATIONAL_PREV_DAY_RATE": "Yesterday: nationwide disruption",
+labels = {"DAYS_TO_HOLIDAY": "Days to nearest public holiday", "DEP_HOUR_SIN": "Departure hour", "NATIONAL_PREV_DAY_RATE": "Yesterday: nationwide disruption",
           "CARRIER_PREV_DAY_RATE": "Yesterday: airline disruption", "ORIGIN_PREV_DAY_RATE": "Yesterday: origin airport disruption",
           "DEST_PREV_DAY_RATE": "Yesterday: destination airport disruption", "DAY_OF_WEEK": "Day of week",
           "ARR_HOUR_SIN": "Arrival hour", "OP_UNIQUE_CARRIER": "Airline", "ORIGIN_LON": "Origin longitude (east–west)",
@@ -108,8 +115,9 @@ fig = px.bar(x=top.values, y=[labels.get(i, i) for i in top.index], orientation=
              labels={"x": "How much worse the model gets when this is scrambled", "y": ""},
              title="Permutation importance (drop in PR-AUC)")
 st.plotly_chart(fig.update_layout(height=450), width="stretch")
-takeaway("Two things dominate: **what time the flight leaves** and **how disrupted the system was yesterday**. "
-         "Airline, airports and route come next.")
+top3 = [labels.get(i, i) for i in imp.head(3).index]
+takeaway(f"The three most important inputs are **{top3[0]}**, **{top3[1]}** and **{top3[2]}**. Departure time captures how delays "
+         "build up during the day, and yesterday's disruption captures storms and meltdowns that last several days.")
 
 st.subheader("Where does it work better or worse?")
 seg = st.radio("Split by", ["Airline", "Time of day"], horizontal=True)

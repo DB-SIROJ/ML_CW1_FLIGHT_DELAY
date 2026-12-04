@@ -3,7 +3,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Flight Delay Lab", page_icon="✈️", layout="wide")
 
-from ui import glossary_sidebar, inject_css  # noqa: E402
+from ui import brand_sidebar, footer, glossary_sidebar, inject_css  # noqa: E402
 
 pages = {
     "Start": [st.Page("views/home.py", title="Overview", icon="🏠", default=True)],
@@ -20,7 +20,9 @@ pages = {
 }
 nav = st.navigation(pages)
 inject_css()
+brand_sidebar()
 glossary_sidebar()
-st.sidebar.caption("Data: U.S. Bureau of Transportation Statistics, Jan–Mar 2025 · "
+st.sidebar.caption("Data: U.S. Bureau of Transportation Statistics, 12 months (2025–2026) · "
                    "[Source code](https://github.com/DB-SIROJ/ML_CW1_FLIGHT_DELAY)")
 nav.run()
+footer()

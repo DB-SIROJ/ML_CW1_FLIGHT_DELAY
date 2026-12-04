@@ -10,12 +10,12 @@ import streamlit as st  # noqa: E402
 
 from ui import C, plain, takeaway  # noqa: E402
 from utils import (ALL_FEATURES, CARRIER_NAMES, CONDITION_LEVELS, airport_label, build_feature_row,  # noqa: E402
-                   condition_rates, load_airports, load_metadata, load_model, load_routes, load_sample,
+                   condition_rates, facts, load_airports, load_metadata, load_model, load_routes, load_sample,
                    prev_day_rates)
 
 st.title("🛫 Delay checker")
 plain("Have a flight coming up? Enter it below (tomorrow is selected by default) and the final model (LightGBM, trained on "
-      "1 million U.S. flights) estimates the chance that it arrives <b>15+ minutes late</b>. It also shows <b>which factors</b> "
+      f"{facts()['train_rows'] / 1e6:.1f} million U.S. flights) estimates the chance that it arrives <b>15+ minutes late</b>. It also shows <b>which factors</b> "
       "pushed the risk up or down, and which departure time would be safer.")
 
 model = load_model()
@@ -27,7 +27,7 @@ base_rate = load_sample()["ARR_DEL15"].mean()
 
 GROUP_OF = {  # transformed feature -> human group
     "Time of day": ["DEP_HOUR", "ARR_HOUR", "DEP_TIME_BLOCK"],
-    "Day of the week": ["DAY_OF_WEEK", "IS_WEEKEND"],
+    "Day of week & holidays": ["DAY_OF_WEEK", "IS_WEEKEND", "DAYS_TO_HOLIDAY"],
     "Yesterday's disruption": ["PREV_DAY_RATE"],
     "Airline": ["OP_UNIQUE_CARRIER", "CARRIER_DAILY_SHARE"],
     "Airport busyness": ["HOURLY_DEPS", "HOURLY_ARRS", "DAILY_DEPS"],
@@ -96,8 +96,8 @@ with tab1:
             npv = s[3].slider("Nationwide", 0.0, 1.0, round(prev["national"], 2), .01, disabled=not override)
     if not override:
         op, dp, cp, npv = prev["origin"], prev["dest"], prev["carrier"], prev["national"]
-    if pd.Timestamp(date) > pd.Timestamp("2025-04-01"):
-        st.info("ℹ️ The model learned from January–March 2025. For other dates it assumes that the same patterns still hold "
+    if not is_actual:
+        st.info("ℹ️ The model learned from twelve months of flights (one of each calendar month, 2025–2026). For new dates it assumes that the same patterns still hold "
                 "(time of day, airports, airlines, knock-on effects). Treat the result as an informed estimate, not a guarantee.")
 
     if st.button("🔍 Check this flight", type="primary"):
