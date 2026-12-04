@@ -62,8 +62,10 @@ def test_saved_model_reproduces_reported_test_auc():
     preds = pd.read_parquet(ROOT / "models" / "test_predictions_sample.parquet")
     metrics = pd.read_csv(ROOT / "models" / "test_metrics.csv", index_col=0)
     from sklearn.metrics import roc_auc_score
-    auc = roc_auc_score(preds[TARGET], preds["p_LightGBM"])
-    assert auc == pytest.approx(metrics.loc["LightGBM", "ROC-AUC"], abs=0.01)
+    import json
+    best = json.loads((ROOT / "models" / "metadata.json").read_text())["final_model"]
+    auc = roc_auc_score(preds[TARGET], preds[f"p_{best}"])
+    assert auc == pytest.approx(metrics.loc[best, "ROC-AUC"], abs=0.01)
 
 
 # views/home.py uses st.page_link, so it is exercised through the router (Home.py) instead of directly

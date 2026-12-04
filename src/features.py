@@ -17,7 +17,6 @@ EXT_DIR = PROJECT_ROOT / "data" / "external"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 MODELS_DIR = PROJECT_ROOT / "models"
 
-MONTHS = ["January", "February", "March"]
 TARGET = "ARR_DEL15"
 
 # Lookup table for carrier codes (source: BTS "L_UNIQUE_CARRIERS" lookup).
@@ -34,14 +33,15 @@ CARRIER_NAMES = {
 IATA_FIXES = {"PBI": "KPBI"}
 
 # Feature groups used by the modelling pipeline.
-# DAY_OF_MONTH and DAYS_TO_HOLIDAY are engineered for EDA but deliberately NOT
-# used by the models (see notebook section 3.6: they memorise specific days and
-# DAYS_TO_HOLIDAY is constant in the March validation/test period).
+# DAY_OF_MONTH and MONTH are engineered for EDA but deliberately NOT used by the
+# models (notebook section 3.6): DAY_OF_MONTH memorises specific storm days, and
+# MONTH would ask the model to extrapolate to calendar months that are absent from
+# training (August/September appear only in the test period).
 LAG_FEATURES = ["ORIGIN_PREV_DAY_RATE", "DEST_PREV_DAY_RATE",
                 "CARRIER_PREV_DAY_RATE", "NATIONAL_PREV_DAY_RATE"]
 NUMERIC_FEATURES = [
     "DEP_HOUR_SIN", "DEP_HOUR_COS", "ARR_HOUR_SIN", "ARR_HOUR_COS",
-    "DAY_OF_WEEK", "IS_WEEKEND",
+    "DAY_OF_WEEK", "IS_WEEKEND", "DAYS_TO_HOLIDAY",
     "LOG_DISTANCE", "SCHED_DURATION", "OVERNIGHT",
     "LOG_ORIGIN_HOURLY_DEPS", "LOG_DEST_HOURLY_ARRS", "LOG_ORIGIN_DAILY_DEPS",
     "CARRIER_DAILY_SHARE",
@@ -56,17 +56,27 @@ ALL_FEATURES = NUMERIC_FEATURES + LOW_CARD_CATEGORICAL + HIGH_CARD_CATEGORICAL
 # --------------------------------------------------------------------------- #
 # Loading
 # --------------------------------------------------------------------------- #
-def load_flights(raw_dir: Path = RAW_DIR, months=MONTHS) -> pd.DataFrame:
-    """Load and vertically concatenate the monthly BTS on-time files."""
-    frames = []
-    for m in months:
-        path = raw_dir / f"Flights_2025_{m}.csv"
-        if not path.exists():                      # repository stores gzip-compressed copies
-            path = path.with_suffix(".csv.gz")
+def load_flights(raw_dir: Path = RAW_DIR) -> pd.DataFrame:
+    """Load and vertically concatenate every monthly BTS file (Flights_YYYY_MM.csv[.gz]).
+
+    Compact dtypes keep ~7M rows within a laptop's memory.
+    """
+    files = sorted(set(raw_dir.glob("Flights_*.csv")) | set(raw_dir.glob("Flights_*.csv.gz")),
+                   key=lambda p: p.name.split(".")[0])
+    seen, frames = set(), []
+    for path in files:
+        stem = path.name.split(".")[0]
+        if stem in seen:                       # .csv and .csv.gz of the same month
+            continue
+        seen.add(stem)
         f = pd.read_csv(path, low_memory=False,
-                        dtype={"CRS_DEP_TIME": "int32", "CRS_ARR_TIME": "int32"})
-        f["SOURCE_FILE"] = m
+                        dtype={"CRS_DEP_TIME": "int16", "CRS_ARR_TIME": "int16", "ARR_DELAY": "float32",
+                               "ARR_DEL15": "float32", "CANCELLED": "float32", "DIVERTED": "float32",
+                               "DISTANCE": "float32"})
+        f["SOURCE_FILE"] = stem.replace("Flights_", "")
         frames.append(f)
+    if not frames:
+        raise FileNotFoundError(f"No Flights_*.csv files in {raw_dir}")
     return pd.concat(frames, ignore_index=True)
 
 
@@ -160,36 +170,37 @@ def add_schedule_features(df: pd.DataFrame) -> pd.DataFrame:
 
     Must be applied to the FULL schedule (including later-cancelled flights)
     because congestion is defined by what was scheduled, not what flew.
+    Columns are added in place (no copy, to save memory on ~7M rows); the frame is also returned.
     """
-    df = df.copy()
+    f32 = np.float32
     dep_min = hhmm_to_minutes(df["CRS_DEP_TIME"])
     arr_min = hhmm_to_minutes(df["CRS_ARR_TIME"])
-    df["DEP_HOUR"] = (dep_min // 60).astype(int)
-    df["ARR_HOUR"] = (arr_min // 60).astype(int)
+    df["DEP_HOUR"] = (dep_min // 60).astype("int8")
+    df["ARR_HOUR"] = (arr_min // 60).astype("int8")
     for name, h in [("DEP", df["DEP_HOUR"]), ("ARR", df["ARR_HOUR"])]:
-        df[f"{name}_HOUR_SIN"] = np.sin(2 * np.pi * h / 24)
-        df[f"{name}_HOUR_COS"] = np.cos(2 * np.pi * h / 24)
+        df[f"{name}_HOUR_SIN"] = np.sin(2 * np.pi * h / 24).astype(f32)
+        df[f"{name}_HOUR_COS"] = np.cos(2 * np.pi * h / 24).astype(f32)
     df["DEP_TIME_BLOCK"] = _time_block(df["DEP_HOUR"])
 
-    df["MONTH"] = df["FL_DATE"].dt.month
-    df["DAY_OF_WEEK"] = df["FL_DATE"].dt.dayofweek          # 0 = Monday
-    df["DAY_OF_MONTH"] = df["FL_DATE"].dt.day
-    df["IS_WEEKEND"] = (df["DAY_OF_WEEK"] >= 5).astype(int)
+    df["MONTH"] = df["FL_DATE"].dt.month.astype("int8")
+    df["DAY_OF_WEEK"] = df["FL_DATE"].dt.dayofweek.astype("int8")          # 0 = Monday
+    df["DAY_OF_MONTH"] = df["FL_DATE"].dt.day.astype("int8")
+    df["IS_WEEKEND"] = (df["DAY_OF_WEEK"] >= 5).astype("int8")
 
-    hol = np.array(sorted(pd.to_datetime(list(holidays.US(years=[2024, 2025]).keys()))),
+    hol = np.array(sorted(pd.to_datetime(list(holidays.US(years=range(2024, 2028)).keys()))),
                    dtype="datetime64[ns]")
     dates = df["FL_DATE"].drop_duplicates().sort_values()
     d = dates.values.astype("datetime64[ns]")
     diffs = np.abs((d[:, None] - hol[None, :]).astype("timedelta64[D]").astype(int))
     per_date = pd.Series(np.minimum(diffs.min(axis=1), 14), index=dates.values)  # cap at 2 weeks
-    df["DAYS_TO_HOLIDAY"] = df["FL_DATE"].map(per_date).astype(int)
+    df["DAYS_TO_HOLIDAY"] = df["FL_DATE"].map(per_date).astype("int8")
 
-    df["LOG_DISTANCE"] = np.log1p(df["DISTANCE"])
+    df["LOG_DISTANCE"] = np.log1p(df["DISTANCE"]).astype(f32)
     # scheduled clock duration (local times, so includes time-zone shift);
     # negative values mean the flight arrives after midnight
     dur = arr_min - dep_min
-    df["OVERNIGHT"] = (dur < 0).astype(int)
-    df["SCHED_DURATION"] = np.where(dur < 0, dur + 1440, dur)
+    df["OVERNIGHT"] = (dur < 0).astype("int8")
+    df["SCHED_DURATION"] = np.where(dur < 0, dur + 1440, dur).astype("int16")
 
     df["ROUTE"] = df["ORIGIN"] + "_" + df["DEST"]
 
@@ -198,9 +209,10 @@ def add_schedule_features(df: pd.DataFrame) -> pd.DataFrame:
     df["DEST_HOURLY_ARRS"] = df.groupby(["FL_DATE", "DEST", "ARR_HOUR"])["DEST"].transform("size")
     df["ORIGIN_DAILY_DEPS"] = df.groupby(["FL_DATE", "ORIGIN"])["ORIGIN"].transform("size")
     for c in ["ORIGIN_HOURLY_DEPS", "DEST_HOURLY_ARRS", "ORIGIN_DAILY_DEPS"]:
-        df[f"LOG_{c}"] = np.log1p(df[c])
+        df[c] = df[c].astype("int16")
+        df[f"LOG_{c}"] = np.log1p(df[c]).astype(f32)
     carrier_day = df.groupby(["FL_DATE", "ORIGIN", "OP_UNIQUE_CARRIER"])["ORIGIN"].transform("size")
-    df["CARRIER_DAILY_SHARE"] = carrier_day / df["ORIGIN_DAILY_DEPS"]
+    df["CARRIER_DAILY_SHARE"] = (carrier_day / df["ORIGIN_DAILY_DEPS"]).astype(f32)
     return df
 
 
@@ -222,37 +234,67 @@ def add_lag_features(df: pd.DataFrame) -> pd.DataFrame:
     legitimate predictors for a next-day forecast. They capture persistent
     conditions (multi-day storms, operational meltdowns) that the static
     schedule cannot. The first day in the data has no history -> NaN, which
-    is imputed inside the model pipeline.
+    is imputed inside the model pipeline. The same happens on the first day after a gap
+    between the monthly blocks. Columns are added in place via index look-ups (no merge copies).
     """
-    df = df.copy()
-    df["DISRUPTED"] = ((df[TARGET] == 1) | (df["CANCELLED"] == 1) | (df["DIVERTED"] == 1)).astype(int)
+    df["DISRUPTED"] = ((df[TARGET] == 1) | (df["CANCELLED"] == 1) | (df["DIVERTED"] == 1)).astype("int8")
     specs = [(["ORIGIN"], "ORIGIN_PREV_DAY_RATE"), (["DEST"], "DEST_PREV_DAY_RATE"),
              (["OP_UNIQUE_CARRIER"], "CARRIER_PREV_DAY_RATE"), ([], "NATIONAL_PREV_DAY_RATE")]
     for keys, name in specs:
-        g = df.groupby(keys + ["FL_DATE"])["DISRUPTED"].mean().rename(name).reset_index()
-        g["FL_DATE"] = g["FL_DATE"] + pd.Timedelta(days=1)   # shift: yesterday -> today
-        df = df.merge(g, on=keys + ["FL_DATE"], how="left", validate="many_to_one")
+        g = df.groupby(keys + ["FL_DATE"])["DISRUPTED"].mean()
+        if keys:
+            g.index = g.index.set_levels(g.index.levels[-1] + pd.Timedelta(days=1), level=-1)  # yesterday -> today
+            idx = pd.MultiIndex.from_arrays([df[keys[0]], df["FL_DATE"]])
+        else:
+            g.index = g.index + pd.Timedelta(days=1)
+            idx = df["FL_DATE"]
+        df[name] = g.reindex(idx).to_numpy(dtype="float32")
+    return df
+
+
+CATEGORICAL_COLUMNS = ["OP_UNIQUE_CARRIER", "ORIGIN", "DEST", "ROUTE", "ORIGIN_STATE", "DEST_STATE",
+                       "DEP_TIME_BLOCK", "SOURCE_FILE"]
+
+
+def compact(df: pd.DataFrame) -> pd.DataFrame:
+    """Store repeated strings as pandas categoricals (roughly halves memory)."""
+    for c in CATEGORICAL_COLUMNS:
+        if c in df.columns:
+            df[c] = df[c].astype("category")
     return df
 
 
 def build_dataset(raw_dir: Path = RAW_DIR, airports_path: Path = EXT_DIR / "airports.csv"):
-    """Full pipeline: load -> clean -> join -> features -> keep operated flights."""
+    """Full pipeline: load -> clean -> join -> features -> keep operated flights.
+
+    Returns (operated_flights, airports, cleaning_log). Intermediate frames are released
+    as soon as possible so the whole year fits in memory.
+    """
     raw = load_flights(raw_dir)
     clean, log = clean_flights(raw)
+    del raw
     airports = load_airports(airports_path, codes=sorted(set(clean.ORIGIN) | set(clean.DEST)))
     full = join_airports(clean, airports)
-    full = add_schedule_features(full)
-    full = add_lag_features(full)
-    operated = full.loc[(full["CANCELLED"] == 0) & (full["DIVERTED"] == 0)].copy()
-    operated[TARGET] = operated[TARGET].astype(int)
-    log["cancelled_or_diverted_excluded"] = int(len(full) - len(operated))
+    del clean
+    add_schedule_features(full)
+    add_lag_features(full)
+    compact(full)
+    mask = (full["CANCELLED"] == 0) & (full["DIVERTED"] == 0)
+    log["cancelled_or_diverted_excluded"] = int((~mask).sum())
+    operated = full.loc[mask].reset_index(drop=True)
+    del full
+    operated[TARGET] = operated[TARGET].astype("int8")
     log["modelling_rows"] = len(operated)
-    return raw, full, operated, airports, log
+    return operated, airports, log
+
+
+TRAIN_END, VAL_END = "2026-07-01", "2026-08-01"
 
 
 def temporal_split(df: pd.DataFrame):
-    """Train: Jan-Feb; validation: 1-14 March; test: 15-31 March."""
-    train = df[df["FL_DATE"] < "2025-03-01"]
-    val = df[(df["FL_DATE"] >= "2025-03-01") & (df["FL_DATE"] < "2025-03-15")]
-    test = df[df["FL_DATE"] >= "2025-03-15"]
+    """Chronological split. Train: Jan 2025 – Jun 2026 (all earlier months);
+    validation: July 2026; test: August–September 2026 (the most recent data)."""
+    train = df[df["FL_DATE"] < TRAIN_END]
+    val = df[(df["FL_DATE"] >= TRAIN_END) & (df["FL_DATE"] < VAL_END)]
+    test = df[df["FL_DATE"] >= VAL_END]
     return train, val, test

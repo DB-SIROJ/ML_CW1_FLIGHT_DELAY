@@ -99,7 +99,7 @@ def test_no_outcome_columns_in_features():
 
 
 def test_temporal_split_is_disjoint_and_ordered():
-    dates = pd.date_range("2025-01-01", "2025-03-31")
+    dates = pd.date_range("2025-01-01", "2026-09-30")
     df = pd.DataFrame({"FL_DATE": dates})
     tr, va, te = temporal_split(df)
     assert len(tr) + len(va) + len(te) == len(df)
