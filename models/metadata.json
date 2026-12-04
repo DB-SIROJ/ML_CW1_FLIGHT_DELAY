@@ -1,22 +1,22 @@
 {
   "final_model": "LightGBM",
-  "threshold": 0.175,
+  "threshold": 0.24999999999999994,
   "thresholds": {
-    "Logistic Regression": 0.4149999999999999,
-    "Decision Tree": 0.4099999999999999,
-    "Random Forest": 0.38499999999999995,
-    "LightGBM": 0.175
+    "Logistic Regression": 0.24,
+    "Decision Tree": 0.21499999999999997,
+    "Random Forest": 0.5099999999999999,
+    "LightGBM": 0.24999999999999994
   },
   "best_params": {
     "Logistic Regression": {
-      "C": 0.02161894240657444,
-      "class_weight": "balanced"
+      "C": 0.03148911647956861,
+      "class_weight": null
     },
     "Decision Tree": {
-      "class_weight": "balanced",
-      "criterion": "entropy",
-      "max_depth": 18,
-      "min_samples_leaf": 2000
+      "class_weight": null,
+      "criterion": "gini",
+      "max_depth": 13,
+      "min_samples_leaf": 500
     },
     "Random Forest": {
       "n_estimators": 100,
@@ -27,13 +27,13 @@
       "class_weight": "balanced_subsample"
     },
     "LightGBM": {
-      "colsample_bytree": 0.9711008778424264,
-      "learning_rate": 0.062221674590294686,
-      "min_child_samples": 876,
-      "n_estimators": 545,
-      "num_leaves": 67,
-      "reg_lambda": 0.008386394780402562,
-      "subsample": 0.6964101864104046,
+      "colsample_bytree": 0.8058265802441404,
+      "learning_rate": 0.020286795233510797,
+      "min_child_samples": 956,
+      "n_estimators": 760,
+      "num_leaves": 105,
+      "reg_lambda": 0.2801635158716261,
+      "subsample": 0.6557975442608167,
       "subsample_freq": 1
     }
   },
@@ -44,6 +44,7 @@
     "ARR_HOUR_COS",
     "DAY_OF_WEEK",
     "IS_WEEKEND",
+    "DAYS_TO_HOLIDAY",
     "LOG_DISTANCE",
     "SCHED_DURATION",
     "OVERNIGHT",
@@ -71,80 +72,66 @@
     "ORIGIN_STATE",
     "DEST_STATE"
   ],
-  "numeric": [
-    "DEP_HOUR_SIN",
-    "DEP_HOUR_COS",
-    "ARR_HOUR_SIN",
-    "ARR_HOUR_COS",
-    "DAY_OF_WEEK",
-    "IS_WEEKEND",
-    "LOG_DISTANCE",
-    "SCHED_DURATION",
-    "OVERNIGHT",
-    "LOG_ORIGIN_HOURLY_DEPS",
-    "LOG_DEST_HOURLY_ARRS",
-    "LOG_ORIGIN_DAILY_DEPS",
-    "CARRIER_DAILY_SHARE",
-    "ORIGIN_LAT",
-    "ORIGIN_LON",
-    "ORIGIN_ELEV",
-    "DEST_LAT",
-    "DEST_LON",
-    "DEST_ELEV",
-    "ORIGIN_IS_LARGE",
-    "DEST_IS_LARGE",
-    "ORIGIN_PREV_DAY_RATE",
-    "DEST_PREV_DAY_RATE",
-    "CARRIER_PREV_DAY_RATE",
-    "NATIONAL_PREV_DAY_RATE"
-  ],
-  "low_card": [
-    "OP_UNIQUE_CARRIER",
-    "DEP_TIME_BLOCK"
-  ],
-  "high_card": [
-    "ORIGIN",
-    "DEST",
-    "ROUTE",
-    "ORIGIN_STATE",
-    "DEST_STATE"
-  ],
   "split": {
     "train": {
-      "rows": "1018745",
+      "rows": "5130581",
       "from": "2025-01-01",
-      "to": "2025-02-28",
-      "delay rate": "0.1975293130273032",
-      "share": "0.632"
+      "to": "2026-06-30",
+      "delay rate": "0.2161090527564032",
+      "share": "0.744"
     },
     "validation": {
-      "rows": "263940",
-      "from": "2025-03-01",
-      "to": "2025-03-14",
-      "delay rate": "0.16869364249450633",
-      "share": "0.164"
+      "rows": "612038",
+      "from": "2026-07-01",
+      "to": "2026-07-31",
+      "delay rate": "0.2834154088471631",
+      "share": "0.089"
     },
     "test": {
-      "rows": "328360",
-      "from": "2025-03-15",
-      "to": "2025-03-31",
-      "delay rate": "0.21777622122061152",
-      "share": "0.204"
+      "rows": "1157797",
+      "from": "2026-08-01",
+      "to": "2026-09-30",
+      "delay rate": "0.24915334898950334",
+      "share": "0.168"
     }
   },
   "clean_log": {
-    "rows_in": 1645503,
-    "exact_duplicates_removed": 3,
+    "rows_in": 7032057,
+    "exact_duplicates_removed": 7,
     "invalid_clock_times_removed": 0,
     "impossible_records_removed": 0,
     "target_inconsistencies_corrected": 0,
     "unexplained_missing_target_removed": 0,
-    "rows_out": 1645500
+    "rows_out": 7032050
   },
   "fit_seconds": {
-    "Logistic Regression": 13.86607575416565,
-    "Decision Tree": 18.24550437927246,
-    "Random Forest": 72.88460755348206,
-    "LightGBM": 32.35446381568909
-  }
+    "Logistic Regression": 40.61638307571411,
+    "Decision Tree": 82.48938345909119,
+    "Random Forest": 95.4102611541748,
+    "LightGBM": 235.5727744102478
+  },
+  "fit_rows": {
+    "Logistic Regression": 3000000,
+    "Decision Tree": 3000000,
+    "Random Forest": 1000000,
+    "LightGBM": 3000000
+  },
+  "rows_operated": 6900416,
+  "rows_raw": 7032057,
+  "cancelled_or_diverted": 131638,
+  "n_airports": 360,
+  "data_months": [
+    "2025_01",
+    "2025_02",
+    "2025_03",
+    "2025_10",
+    "2025_11",
+    "2025_12",
+    "2026_04",
+    "2026_05",
+    "2026_06",
+    "2026_07",
+    "2026_08",
+    "2026_09"
+  ]
 }
